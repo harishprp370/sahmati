@@ -57,5 +57,5 @@ describe('review 1.5', () => {
     advanceDays(31);
     expect(await s.retention.purposeRetention()).toBe(people);
     expect(await s.retention.purposeRetention()).toBe(0);
-  });
+  }, 120_000);   // 2,400 inserts: slow on a networked MySQL/Postgres
 });

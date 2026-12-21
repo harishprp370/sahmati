@@ -16,9 +16,10 @@ return new class extends Migration
     {
         $table->string('principal_type');
         $table->string('principal_id');
+        // Explicit names: the defaults can pass MySQL's 64-character limit.
         $unique
-            ? $table->unique(['principal_type', 'principal_id'])
-            : $table->index(['principal_type', 'principal_id']);
+            ? $table->unique(['principal_type', 'principal_id'], $table->getTable().'_principal_unique')
+            : $table->index(['principal_type', 'principal_id'], $table->getTable().'_principal_index');
     }
 
     public function up(): void
