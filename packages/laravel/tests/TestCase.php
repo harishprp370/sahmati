@@ -16,11 +16,18 @@ abstract class TestCase extends Orchestra
     {
         $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('s', 32)));
         $app['config']->set('database.default', 'testing');
-        $app['config']->set('database.connections.testing', [
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
+        // SQLite in memory by default. CI also runs on MySQL and Postgres:
+        // DB_CONNECTION=mysql|pgsql with DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD.
+        $driver = getenv('DB_CONNECTION') ?: 'sqlite';
+        $app['config']->set('database.connections.testing', $driver === 'sqlite'
+            ? ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']
+            : array_merge($app['config']->get("database.connections.{$driver}"), [
+                'host' => getenv('DB_HOST') ?: '127.0.0.1',
+                'port' => getenv('DB_PORT') ?: ($driver === 'mysql' ? 3306 : 5432),
+                'database' => getenv('DB_DATABASE') ?: 'sahmati',
+                'username' => getenv('DB_USERNAME') ?: 'root',
+                'password' => getenv('DB_PASSWORD') ?: '',
+            ]));
 
         // Use the shared conformance config from the spec as the base.
         $app['config']->set('sahmati', array_replace_recursive(
@@ -31,6 +38,9 @@ abstract class TestCase extends Orchestra
 
     protected function defineDatabaseMigrations(): void
     {
+        if (\Illuminate\Support\Facades\DB::getDriverName() !== 'sqlite') {
+            \Illuminate\Support\Facades\Schema::dropAllTables();   // a real server keeps tables between tests
+        }
         $migration = require __DIR__.'/../database/migrations/create_sahmati_tables.php.stub';
         $migration->up();
         (require __DIR__.'/../database/migrations/update_sahmati_tables_0_2.php.stub')->up();

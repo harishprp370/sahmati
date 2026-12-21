@@ -30,3 +30,35 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  databases:
+    name: ${{ matrix.db }} · Node 24
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [mysql, postgres]
+    services:
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_ROOT_PASSWORD: root, MYSQL_DATABASE: sahmati }
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -proot" --health-interval=5s --health-timeout=5s --health-retries=20
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: sahmati }
+        ports: ['5432:5432']
+        options: --health-cmd=pg_isready --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      SAHMATI_TEST_DB: ${{ matrix.db }}
+      SAHMATI_TEST_DB_URL: ${{ matrix.db == 'mysql' && 'mysql://root:root@127.0.0.1:3306/sahmati' || 'postgres://postgres:postgres@127.0.0.1:5432/sahmati' }}
+    defaults:
+      run:
+        working-directory: packages/node
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
