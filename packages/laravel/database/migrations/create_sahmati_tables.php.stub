@@ -233,7 +233,7 @@ return new class extends Migration
             $table->ulid('request_id')->nullable()->index();
             $table->dateTime('erased_at');
             $table->timestamps();
-            $table->unique(['principal_type', 'principal_id', 'resource_hash']);
+            $table->unique(['principal_type', 'principal_id', 'resource_hash'], $this->t('erasures').'_once');   // explicit: the default name is over MySQL's 64 characters
         });
     }
 

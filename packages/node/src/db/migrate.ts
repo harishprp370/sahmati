@@ -23,10 +23,17 @@ function principal(t: Builder): Builder {
 export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Promise<void> {
   const any = db as unknown as Kysely<any>;
   const table = (name: string) => any.schema.createTable(name).ifNotExists() as unknown as Builder;
-  const index = (name: string, tableName: string, cols: string[], unique = false) => {
-    let b = any.schema.createIndex(`${prefix}${name}`).ifNotExists().on(tableName).columns(cols);
+  // MySQL has no CREATE INDEX IF NOT EXISTS: create it and ignore "duplicate key name" there.
+  const mysql = /mysql/i.test(db.getExecutor().adapter.constructor.name);
+  const index = async (name: string, tableName: string, cols: string[], unique = false) => {
+    let b = any.schema.createIndex(`${prefix}${name}`).on(tableName).columns(cols);
+    if (!mysql) b = b.ifNotExists();
     if (unique) b = b.unique();
-    return b.execute();
+    try {
+      await b.execute();
+    } catch (error) {
+      if (!(mysql && (error as { errno?: number }).errno === 1061)) throw error;   // ER_DUP_KEYNAME
+    }
   };
   const text = 'text';
 
