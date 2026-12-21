@@ -8,7 +8,7 @@
         :root { --ink: #1c2430; --muted: #5d6b7a; --line: #dde3ea; --accent: #0b6e4f; --warn: #a4462a; --bg: #f7f8fa; }
         * { box-sizing: border-box; }
         body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
-        header { background: #fff; border-bottom: 1px solid var(--line); padding: 12px 24px; display: flex; gap: 20px; align-items: center; }
+        header { background: #fff; border-bottom: 1px solid var(--line); padding: 12px 24px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
         header strong { font-size: 17px; }
         header a { color: var(--muted); text-decoration: none; }
         main { max-width: 860px; margin: 24px auto; padding: 0 16px; }
@@ -37,6 +37,7 @@
     <a href="/">Sign up</a>
     <a href="/privacy">My privacy</a>
     <a href="/newsletter">Newsletter</a>
+    <a href="/widgets">Widgets</a>
     <a href="/privacy-admin">Staff</a>
     <a href="/privacy/notice">Notice</a>
     <span class="muted" style="margin-left:auto">@auth Signed in as {{ auth()->user()->name }} @endauth</span>
@@ -45,6 +46,8 @@
     @yield('content')
     <p class="muted">Demo of <code>sahmati/laravel</code>. Not legal advice.</p>
 </main>
-<x-sahmati::banner />
+@unless(request()->is('widgets'))
+    <x-sahmati::banner />
+@endunless
 </body>
 </html>

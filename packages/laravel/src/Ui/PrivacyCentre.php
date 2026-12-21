@@ -74,6 +74,26 @@ class PrivacyCentre
         ];
     }
 
+    /** Banner purposes and the person's choices (spec/http.md GET /banner). */
+    public function bannerState(Eloquent|PrincipalRef|array $principal): array
+    {
+        $ref = PrincipalRef::from($principal);
+        $purposes = array_map(fn ($key) => [
+            'purpose' => $key,
+            'name' => $this->purposes->get($key)['name'],
+            'description' => $this->purposes->get($key)['description'] ?? null,
+            'data_items' => $this->purposes->get($key)['data_items'],
+            'state' => $this->consents->state($ref, $key),
+            'notice_id' => $this->notices->current($key)?->id,
+        ], $this->bannerPurposes());
+
+        return [
+            'purposes' => $purposes,
+            'decided' => $purposes !== [] && ! in_array('none', array_column($purposes, 'state'), true),
+            'withdraw_url' => $this->config->get('sahmati.urls.withdraw'),
+        ];
+    }
+
     public function history(Eloquent|PrincipalRef|array $principal)
     {
         return $this->consents->history($principal);

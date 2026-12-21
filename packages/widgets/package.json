@@ -1,0 +1,87 @@
+{
+  "name": "@sahmati/widgets",
+  "version": "0.1.0",
+  "description": "Drop-in consent banner, consent settings and rights-request widgets for India's DPDP Act. Web components with React wrappers; work with any Sahmati back end.",
+  "keywords": [
+    "dpdp",
+    "dpdp-act",
+    "consent",
+    "cookie-banner",
+    "consent-banner",
+    "privacy",
+    "web-components",
+    "react",
+    "india"
+  ],
+  "license": "Apache-2.0",
+  "author": "Harish N (https://github.com/harishprp370)",
+  "homepage": "https://github.com/harishprp370/sahmati/tree/main/packages/widgets",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harishprp370/sahmati.git",
+    "directory": "packages/widgets"
+  },
+  "bugs": "https://github.com/harishprp370/sahmati/issues",
+  "type": "module",
+  "sideEffects": [
+    "./dist/register.*",
+    "./dist/sahmati-widgets.js"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "unpkg": "./dist/sahmati-widgets.js",
+  "jsdelivr": "./dist/sahmati-widgets.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./register": {
+      "types": "./dist/register.d.ts",
+      "import": "./dist/register.js",
+      "require": "./dist/register.cjs"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js",
+      "require": "./dist/react.cjs"
+    },
+    "./cdn": "./dist/sahmati-widgets.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "express": "^5.3.0",
+    "happy-dom": "^21.0.4",
+    "kysely": "^0.29.10",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsup": "^9.0.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -16,7 +16,7 @@ First public release. Implements spec v0.1 (`spec/` in the repository) and passe
 - **Retention job** (`sahmati:retention`): erasure when holds end, `retention.due` after withdrawal, optional Third Schedule inactivity rule with a 48-hour warning.
 - **Breach register**: 72-hour deadline with extensions, reminders, per-person notices checked against Rule 7(1), Board report draft (Rule 7(2)(b)).
 - **Re-notice campaigns** for consent taken before the Act (s.5(2)).
-- **Ready-made screens** (`Route::sahmati()`): privacy centre, public notice, staff console; `<x-sahmati::consent-form />` and `<x-sahmati::banner />`; JSON API (`Route::sahmatiApi()`).
+- **Ready-made screens** (`Route::sahmati()`): privacy centre, public notice, staff console; `<x-sahmati::consent-form />` and `<x-sahmati::banner />`; JSON API (`Route::sahmatiApi()`) following spec/http.md, with banner endpoints for guests and `no-store` caching headers.
 - **Connectors**: files on any Laravel disk (S3, GCS, Azure Blob, R2, MinIO); HTTP data sources; processor notifications by signed webhook or custom class, queued, retried and logged.
 - Commands: `sahmati:install`, `sahmati:validate`, `sahmati:sync`, `sahmati:deadlines`, `sahmati:retention`, `sahmati:processors`.
 

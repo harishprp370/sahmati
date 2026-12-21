@@ -12,7 +12,7 @@ Sahmati ("consent" in Hindi) helps developers build what India's Digital Persona
 |---|---|
 | [`sahmati/laravel`](packages/laravel) | 0.x, early. All spec modules implemented and tested. [Demo app](examples/laravel-demo) |
 | [`@sahmati/node`](packages/node) | 0.x, early. Core spec implemented, passes all conformance cases. Kysely + Express |
-| `@sahmati/widgets` (React, web components) | Planned |
+| [`@sahmati/widgets`](packages/widgets) | 0.x, early. Banner, consent settings, rights requests, privacy centre. Web components + React; ~7 KB gzipped |
 
 ## What it covers
 

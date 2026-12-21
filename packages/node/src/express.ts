@@ -1,6 +1,9 @@
-import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
+import { SahmatiError } from './errors.js';
+import type { DataRequest } from './records.js';
+import type { RequestType } from './requests.js';
 import type { Sahmati } from './sahmati.js';
-import type { PrincipalLike } from './support.js';
+import { type PrincipalLike, type PrincipalRef, principalRef, ulid } from './support.js';
 
 export interface ConsentGuardOptions {
   /** Who the request is for. Default: `req.user`. Return null for guests. */
@@ -50,4 +53,241 @@ export function trackActivity(sahmati: Sahmati, options: { principal?: ConsentGu
     }
     next();
   };
+}
+
+// ---------------------------------------------------------------------------
+// JSON API for front ends and @sahmati/widgets (spec/http.md).
+
+export interface RouterOptions {
+  /** Who is signed in. Default: `req.user`. Return null for guests. */
+  principal?: (req: Request) => PrincipalLike | null | undefined;
+  /** Purposes shown in the privacy settings. Default: every consent-based purpose. */
+  consentPurposes?: string[];
+  /** Purposes in the cookie/tracking banner. Default: none (no banner). */
+  bannerPurposes?: string[];
+  /** Request types people can open. */
+  requestTypes?: RequestType[];
+  /** Recorded on requests opened through the API. Default "session". */
+  identityMethod?: string;
+  /** Complete access requests at once with the export. Default true. */
+  instantAccess?: boolean;
+  /** Visitor cookie: set `secure: true` behind HTTPS (default: on when req.secure). */
+  visitorCookie?: { name?: string; maxAgeDays?: number; secure?: boolean };
+  /** Simple in-memory rate limits per minute. Set to false if you rate-limit elsewhere. */
+  rateLimit?: { requests?: number; banner?: number } | false;
+}
+
+const ULID = /^[0-9a-hjkmnp-tv-z]{26}$/i;
+
+/**
+ * Mount the API:  app.use('/api/privacy', sahmatiRouter(sahmati, { bannerPurposes: ['analytics'] }));
+ *
+ * POSTs must be `Content-Type: application/json`, which a cross-site form can't send without a
+ * CORS preflight. Don't enable credentialed CORS on this path.
+ */
+export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Router {
+  const router = express.Router();
+  const who = options.principal ?? ((req: Request) => (req as Request & { user?: PrincipalLike }).user ?? null);
+  const consentPurposes = () => (options.consentPurposes ?? Object.keys(sahmati.config.purposes))
+    .filter((k) => sahmati.purposes.exists(k) && sahmati.purposes.isConsentBased(k));
+  const bannerPurposes = () => (options.bannerPurposes ?? [])
+    .filter((k) => sahmati.purposes.exists(k) && sahmati.purposes.isConsentBased(k));
+  const requestTypes = options.requestTypes ?? ['access', 'correction', 'erasure', 'grievance', 'nomination'];
+  const cookieName = options.visitorCookie?.name ?? 'sahmati_visitor';
+  const limits = options.rateLimit === false ? null : { requests: 10, banner: 30, ...(options.rateLimit ?? {}) };
+  const hits = new Map<string, { n: number; until: number }>();
+
+  const limited = (key: string, max: number | undefined): boolean => {
+    if (!limits || !max) return false;
+    const now = Date.now();
+    const h = hits.get(key);
+    if (!h || h.until < now) {
+      if (hits.size > 50_000) hits.clear();
+      hits.set(key, { n: 1, until: now + 60_000 });
+      return false;
+    }
+    return ++h.n > max;
+  };
+
+  const handle = (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler =>
+    (req, res, next) => {
+      fn(req, res).catch((e) => {
+        if (e instanceof SahmatiError) {
+          if (e.code === 'NOT_FOUND' || e.code === 'UNKNOWN_PURPOSE') return void res.status(404).json({ error: 'NOT_FOUND', message: e.message });
+          return void res.status(422).json({ error: e.code, message: e.message });
+        }
+        next(e);
+      });
+    };
+
+  const signedIn = (req: Request, res: Response): PrincipalRef | null => {
+    const p = who(req);
+    if (!p) {
+      res.status(401).json({ error: 'UNAUTHENTICATED', message: 'Please sign in.' });
+      return null;
+    }
+    return principalRef(p);
+  };
+
+  const visitor = (req: Request, res: Response): PrincipalRef => {
+    const p = who(req);
+    if (p) return principalRef(p);
+    let id = readCookie(req, cookieName);
+    if (!id || !ULID.test(id)) {
+      id = ulid();
+      res.cookie(cookieName, id, {
+        httpOnly: true, sameSite: 'lax', path: '/',
+        secure: options.visitorCookie?.secure ?? req.secure,
+        maxAge: (options.visitorCookie?.maxAgeDays ?? 365) * 86_400_000,
+      });
+    }
+    return { type: 'visitor', id };
+  };
+
+  const jsonOnly: RequestHandler = (req, res, next) => {
+    if (!req.is('application/json')) return void res.status(415).json({ error: 'VALIDATION', message: 'Send JSON (Content-Type: application/json).' });
+    next();
+  };
+
+  const invalid = (res: Response, message: string) => void res.status(422).json({ error: 'VALIDATION', message });
+
+  const summary = (r: DataRequest) => ({
+    id: r.id, type: r.type, status: r.status, created_at: r.created_at, due_at: r.due_at, completed_at: r.completed_at,
+    rejected_reason: r.rejected_reason,
+    downloadable: r.type === 'access' && r.status === 'completed' && typeof r.response?.export === 'object' && r.response?.export !== null,
+  });
+
+  const overview = async (ref: PrincipalRef) => {
+    const isChild = await sahmati.principals.isChild(ref);
+    const consents = [];
+    for (const key of consentPurposes()) {
+      const p = sahmati.purposes.get(key);
+      consents.push({
+        purpose: key, name: p.name, description: p.description || null, data_items: p.data_items,
+        state: await sahmati.consents.state(ref, key), allowed: await sahmati.consents.has(ref, key),
+        child_blocked: isChild && sahmati.purposes.blockedForChildren(key),
+        notice_id: (await sahmati.notices.current(key))?.id ?? null,
+      });
+    }
+    return {
+      principal: ref, is_child: isChild, restricted: await sahmati.principals.isRestricted(ref),
+      contact: sahmati.config.contact, consents, request_types: requestTypes,
+      requests: (await sahmati.requests.forPrincipal(ref)).map(summary),
+    };
+  };
+
+  const bannerState = async (ref: PrincipalRef) => {
+    const purposes = [];
+    for (const key of bannerPurposes()) {
+      const p = sahmati.purposes.get(key);
+      purposes.push({
+        purpose: key, name: p.name, description: p.description || null, data_items: p.data_items,
+        state: await sahmati.consents.state(ref, key), notice_id: (await sahmati.notices.current(key))?.id ?? null,
+      });
+    }
+    return { purposes, decided: purposes.length > 0 && purposes.every((p) => p.state !== 'none'), withdraw_url: sahmati.config.urls.withdraw };
+  };
+
+  const meta = (req: Request, source: string) => ({ source, ip: req.ip ?? null, user_agent: req.get('user-agent') ?? null });
+
+  router.use(express.json({ limit: '16kb' }));
+  // Answers are personal (and vary by cookie or token): never let a browser or proxy cache them.
+  router.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+
+  router.get('/notice/:purpose', handle(async (req, res) => {
+    const notice = sahmati.purposes.exists(String(req.params.purpose)) ? await sahmati.notices.current(String(req.params.purpose)) : null;
+    if (!notice) return void res.status(404).json({ error: 'NOT_FOUND' });
+    const { id, version, locale, purpose_keys, data_items, body, published_at } = notice;
+    res.json({ id, version, locale, purpose_keys, data_items, body, published_at });
+  }));
+
+  router.get('/banner', handle(async (req, res) => {
+    res.json(await bannerState(visitor(req, res)));
+  }));
+
+  router.post('/banner', jsonOnly, handle(async (req, res) => {
+    if (limited(`banner|${req.ip}`, limits?.banner)) return void res.status(429).json({ error: 'TOO_MANY_REQUESTS' });
+    const { choice, purposes } = req.body ?? {};
+    if (!['accept', 'reject', 'custom'].includes(choice)) return invalid(res, 'choice must be accept, reject or custom.');
+    if (purposes !== undefined && !(Array.isArray(purposes) && purposes.every((p) => typeof p === 'string'))) return invalid(res, 'purposes must be a list of strings.');
+    const ref = visitor(req, res);
+    const offered = bannerPurposes();
+    const chosen = choice === 'accept' ? offered : choice === 'reject' ? [] : offered.filter((k) => (purposes as string[] ?? []).includes(k));
+    for (const key of offered) {
+      if (chosen.includes(key)) await sahmati.consents.grant(ref, key, meta(req, 'banner'));
+      else await sahmati.consents.deny(ref, key, meta(req, 'banner'));
+    }
+    res.json(await bannerState(ref));
+  }));
+
+  router.get('/', handle(async (req, res) => {
+    const ref = signedIn(req, res);
+    if (ref) res.json(await overview(ref));
+  }));
+
+  router.post('/consents/:purpose', jsonOnly, handle(async (req, res) => {
+    const ref = signedIn(req, res);
+    if (!ref) return;
+    const purpose = String(req.params.purpose);
+    if (![...consentPurposes(), ...bannerPurposes()].includes(purpose)) return void res.status(404).json({ error: 'NOT_FOUND' });
+    const action = req.body?.action;
+    if (action === 'grant') await sahmati.consents.grant(ref, purpose, meta(req, 'api'));
+    else if (action === 'deny') await sahmati.consents.deny(ref, purpose, meta(req, 'api'));
+    else if (action === 'withdraw') await sahmati.consents.withdraw(ref, purpose, meta(req, 'api'));
+    else return invalid(res, 'action must be grant, withdraw or deny.');
+    res.json(await overview(ref));
+  }));
+
+  router.get('/history', handle(async (req, res) => {
+    const ref = signedIn(req, res);
+    if (!ref) return;
+    res.json((await sahmati.consents.history(ref)).map(({ id, purpose_key, action, actor, source, notice_id, at }) =>
+      ({ id, purpose_key, action, actor, source, notice_id, at })));
+  }));
+
+  router.post('/requests', jsonOnly, handle(async (req, res) => {
+    const ref = signedIn(req, res);
+    if (!ref) return;
+    if (limited(`requests|${ref.type}|${ref.id}`, limits?.requests)) return void res.status(429).json({ error: 'TOO_MANY_REQUESTS' });
+    const { type, message, nominee_name, nominee_contact } = req.body ?? {};
+    if (!requestTypes.includes(type)) return invalid(res, 'This request type is not offered.');
+    const text = (v: unknown, max: number) => v === undefined || v === null || (typeof v === 'string' && v.length <= max);
+    if (!text(message, 2000) || !text(nominee_name, 200) || !text(nominee_contact, 200)) return invalid(res, 'Fields are too long or not text.');
+    if (type === 'nomination' && (!nominee_name || !nominee_contact)) return invalid(res, 'A nomination needs nominee_name and nominee_contact.');
+    const details: Record<string, unknown> = {};
+    if (message) details.message = message;
+    if (nominee_name) details.name = nominee_name;
+    if (nominee_contact) details.contact = nominee_contact;
+    let request = await sahmati.requests.open(ref, type, options.identityMethod ?? 'session', details);
+    if (type === 'access' && options.instantAccess !== false) request = await sahmati.requests.complete(request.id);
+    res.status(201).json(summary(request));
+  }));
+
+  router.get('/requests/:id', handle(async (req, res) => {
+    const ref = signedIn(req, res);
+    if (!ref) return;
+    const own = (await sahmati.requests.forPrincipal(ref)).find((r) => r.id === String(req.params.id));
+    if (!own) return void res.status(404).json({ error: 'NOT_FOUND' });
+    const closed = own.status === 'completed' || own.status === 'rejected';
+    res.json({ ...summary(own), response: closed ? own.response : null });
+  }));
+
+  return router;
+}
+
+function readCookie(req: Request, name: string): string | null {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === name) {
+      try {
+        return decodeURIComponent(v.join('='));
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
 }

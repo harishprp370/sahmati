@@ -18,6 +18,10 @@ use Sahmati\Laravel\Ui\PrivacyCentre;
  *   POST   /api/privacy/requests              {type, message?, nominee_name?, nominee_contact?}
  *   GET    /api/privacy/requests/{id}         one request (with response when closed)
  *   GET    /api/privacy/notice/{purpose}      current notice for a purpose
+ *   GET    /api/privacy/banner                banner purposes and choices (guests too)
+ *   POST   /api/privacy/banner                {choice: accept|reject|custom, purposes?}
+ *
+ * Contract: spec/http.md
  */
 class ApiController extends Controller
 {
@@ -80,5 +84,30 @@ class ApiController extends Controller
         abort_if($notice === null, 404);
 
         return response()->json($notice->only(['id', 'version', 'locale', 'purpose_keys', 'data_items', 'body', 'published_at']));
+    }
+
+    public function banner(Request $request)
+    {
+        return response()->json($this->centre->bannerState($request->user() ?? PrivacyCentreController::visitor($request)));
+    }
+
+    public function storeBanner(Request $request)
+    {
+        $data = $request->validate(['choice' => 'required|in:accept,reject,custom', 'purposes' => 'array', 'purposes.*' => 'string']);
+        $offered = $this->centre->bannerPurposes();
+        $chosen = match ($data['choice']) {
+            'accept' => $offered,
+            'reject' => [],
+            'custom' => array_values(array_intersect($offered, $data['purposes'] ?? [])),
+        };
+        $principal = $request->user() ?? PrivacyCentreController::visitor($request);
+
+        try {
+            $this->centre->recordChoices($principal, $offered, $chosen, $request, 'banner');
+        } catch (SahmatiException $e) {
+            return response()->json(['error' => $e->errorCode, 'message' => $e->getMessage()], 422);
+        }
+
+        return response()->json($this->centre->bannerState($principal));
     }
 }

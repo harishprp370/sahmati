@@ -1,0 +1,34 @@
+name: Widgets tests
+
+on:
+  push:
+    branches: [main]
+    paths: ['packages/widgets/**', 'packages/node/**', 'spec/**', '.github/workflows/widgets-tests.yml']
+  pull_request:
+    paths: ['packages/widgets/**', 'packages/node/**', 'spec/**', '.github/workflows/widgets-tests.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    defaults:
+      run:
+        working-directory: packages/widgets
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm install --no-audit --no-fund
+        working-directory: packages/node
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

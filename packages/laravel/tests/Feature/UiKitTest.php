@@ -135,3 +135,34 @@ it('returns the error code when consent is not allowed', function () {
     $this->actingAs($this->user)->postJson('/api/privacy/consents/marketing', ['action' => 'grant'])
         ->assertStatus(422)->assertJsonPath('error', 'CHILD_NEEDS_GUARDIAN');
 });
+
+it('serves the banner API to guests with a visitor cookie (spec/http.md)', function () {
+    $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
+
+    $this->getJson('/api/privacy/banner')->assertOk()
+        ->assertJsonPath('decided', false)
+        ->assertJsonPath('purposes.0.purpose', 'marketing')
+        ->assertJsonPath('purposes.0.state', 'none');
+
+    $res = $this->postJson('/api/privacy/banner', ['choice' => 'custom', 'purposes' => ['marketing', 'not-offered']])
+        ->assertOk()->assertJsonPath('decided', true)->assertJsonPath('purposes.0.state', 'granted');
+    $visitor = $res->getCookie('sahmati_visitor')?->getValue();
+    expect($visitor)->not->toBeNull();
+
+    $this->withCredentials()->withCookie('sahmati_visitor', $visitor)
+        ->postJson('/api/privacy/banner', ['choice' => 'reject'])->assertJsonPath('purposes.0.state', 'denied');
+    expect(Sahmati::consents()->state(['type' => 'visitor', 'id' => $visitor], 'marketing'))->toBe('denied');
+
+    $this->postJson('/api/privacy/banner', ['choice' => 'maybe'])->assertStatus(422);
+});
+
+it('uses the signed-in person for the banner API', function () {
+    $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
+    $this->actingAs($this->user)->postJson('/api/privacy/banner', ['choice' => 'accept'])->assertOk();
+    expect($this->user->hasConsent('marketing'))->toBeTrue();
+});
+
+it('marks API answers as not cacheable (personal data)', function () {
+    expect($this->getJson('/api/privacy/banner')->headers->get('Cache-Control'))->toContain('no-store');
+    expect($this->actingAs($this->user)->getJson('/api/privacy')->headers->get('Cache-Control'))->toContain('no-store');
+});

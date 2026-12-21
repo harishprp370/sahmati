@@ -1,0 +1,19 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+First release, for the HTTP API in spec/http.md (Laravel `Route::sahmatiApi()`, Node `sahmatiRouter()`).
+
+- `<sahmati-banner>`: consent banner for guests and signed-in people. Accept and Reject have equal weight, nothing is pre-ticked, and `open()` reopens it later.
+- `<sahmati-consents>`: one switch per purpose. Withdrawing takes one click.
+- `<sahmati-requests>`: open rights requests, list them, and download access exports.
+- `<sahmati-privacy-centre>`: all of the above plus the contact line, from one API call.
+- `SahmatiClient` for building your own screens. It sends Laravel's XSRF token automatically.
+- React wrappers in `@sahmati/widgets/react`, plus a script tag build (`dist/sahmati-widgets.js`, about 7 KB gzipped).
+- Theming through CSS custom properties and `::part`, with every piece of text overridable.
+
+### Known limitations
+
+- English text only by default. Pass `labels` to translate.
+- The notice body is shown as plain text: Markdown is not rendered.
+- Tested with happy-dom against the real Node router, and by hand in Chromium against the Laravel demo. Not yet tested in Safari or Firefox.

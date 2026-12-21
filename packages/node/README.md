@@ -70,6 +70,19 @@ app.post('/newsletter', requireConsent(sahmati, 'marketing'), handler); // 403 w
 
 Both read `req.user` by default; pass `{ principal: (req) => ... }` to change that.
 
+### JSON API (for front ends and `@sahmati/widgets`)
+
+```ts
+import { sahmatiRouter } from '@sahmati/node/express';
+
+app.use('/api/privacy', sahmatiRouter(sahmati, {
+  bannerPurposes: ['analytics'],   // cookie/tracking banner (guests get a visitor cookie)
+  consentPurposes: ['marketing'],  // default: every consent-based purpose
+}));
+```
+
+This serves the [Sahmati HTTP API](../../spec/http.md), so [`@sahmati/widgets`](../widgets) works with it as-is. Answers are sent with `Cache-Control: no-store`. Requests are rate-limited per minute (`rateLimit`). POST bodies must be JSON, which blocks plain cross-site form posts. Don't enable credentialed CORS on this path.
+
 ## Rights requests
 
 Your app verifies who is asking, then tells Sahmati how it did so:

@@ -1,0 +1,132 @@
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createSahmati, type Sahmati } from '../src/index.js';
+import { sahmatiRouter } from '../src/express.js';
+import { sqliteDb } from './sqlite.js';
+
+const config = {
+  contact: 'Privacy Desk, privacy@example.test',
+  urls: { withdraw: 'https://example.test/c', rights: 'https://example.test/r' },
+  purposes: {
+    account: { name: 'Account', basis: 'legitimate_use' as const, legitimate_use: 'voluntary' as const, data_items: ['email'] },
+    marketing: { name: 'Marketing', basis: 'consent' as const, data_items: ['email'], description: 'Offers by email.' },
+    analytics: { name: 'Analytics', basis: 'consent' as const, data_items: ['device'], description: 'Usage stats.' },
+  },
+};
+
+let s: Sahmati;
+let base: string;
+let server: ReturnType<ReturnType<typeof express>['listen']>;
+
+beforeAll(async () => {
+  s = createSahmati({ db: sqliteDb(), config, encryptionKey: 'k' });
+  await s.migrate();
+  await s.notices.publish(['marketing']);
+  await s.notices.publish(['analytics']);
+  s.personalData.register('profile', { export: (ref) => ({ email: `u${ref.id}@example.test` }) });
+  const app = express();
+  // Fake login: "x-user" header. Real apps use sessions or tokens.
+  app.use((req, _res, next) => {
+    const id = req.get('x-user');
+    if (id) (req as any).user = { id };
+    next();
+  });
+  app.use('/api/privacy', sahmatiRouter(s, { bannerPurposes: ['analytics'], consentPurposes: ['marketing'] }));
+  await new Promise<void>((r) => (server = app.listen(0, '127.0.0.1', () => r())));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/privacy`;
+});
+afterAll(() => server?.close());
+
+const call = (path: string, init: { method?: string; body?: unknown; user?: string; cookie?: string; type?: string } = {}) =>
+  fetch(base + path, {
+    method: init.method ?? 'GET',
+    headers: {
+      ...(init.body !== undefined ? { 'content-type': init.type ?? 'application/json' } : {}),
+      ...(init.user ? { 'x-user': init.user } : {}),
+      ...(init.cookie ? { cookie: init.cookie } : {}),
+    },
+    body: init.body === undefined ? undefined : typeof init.body === 'string' ? init.body : JSON.stringify(init.body),
+  });
+
+describe('sahmatiRouter (spec/http.md)', () => {
+  it('requires sign-in for the overview', async () => {
+    expect((await call('/')).status).toBe(401);
+    const o = await (await call('/', { user: '1' })).json() as any;
+    expect(o.consents.map((c: any) => c.purpose)).toEqual(['marketing']);
+    expect(o.request_types).toContain('access');
+    expect(o.contact).toBe(config.contact);
+  });
+
+  it('grants and withdraws consent; refuses purposes not offered', async () => {
+    let o = await (await call('/consents/marketing', { method: 'POST', body: { action: 'grant' }, user: '2' })).json() as any;
+    expect(o.consents[0]).toMatchObject({ state: 'granted', allowed: true });
+    o = await (await call('/consents/marketing', { method: 'POST', body: { action: 'withdraw' }, user: '2' })).json() as any;
+    expect(o.consents[0].state).toBe('withdrawn');
+    expect((await call('/consents/account', { method: 'POST', body: { action: 'grant' }, user: '2' })).status).toBe(404);
+    expect((await call('/consents/marketing', { method: 'POST', body: { action: 'maybe' }, user: '2' })).status).toBe(422);
+    const history = await (await call('/history', { user: '2' })).json() as any;
+    expect(history.map((h: any) => h.action)).toEqual(['grant', 'withdraw']);
+  });
+
+  it('rejects form posts (CSRF): JSON only', async () => {
+    const res = await call('/consents/marketing', { method: 'POST', body: 'action=grant', type: 'application/x-www-form-urlencoded', user: '2' });
+    expect(res.status).toBe(415);
+  });
+
+  it('gives guests a visitor cookie and records banner choices', async () => {
+    const first = await call('/banner');
+    const cookie = first.headers.get('set-cookie')!;
+    expect(cookie).toMatch(/sahmati_visitor=\w{26}/);
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(await first.json() as any).toMatchObject({ decided: false, purposes: [{ purpose: 'analytics', state: 'none' }] });
+
+    const jar = cookie.split(';')[0]!;
+    const saved = await (await call('/banner', { method: 'POST', body: { choice: 'custom', purposes: ['analytics', 'marketing'] }, cookie: jar })).json() as any;
+    expect(saved).toMatchObject({ decided: true, purposes: [{ state: 'granted' }] });
+    const after = await (await call('/banner', { cookie: jar })).json() as any;
+    expect(after.decided).toBe(true);
+    expect(await s.has({ type: 'visitor', id: jar.split('=')[1]! }, 'analytics')).toBe(true);
+    expect(await s.has({ type: 'visitor', id: jar.split('=')[1]! }, 'marketing')).toBe(false); // not a banner purpose
+
+    const rejected = await (await call('/banner', { method: 'POST', body: { choice: 'reject' }, cookie: jar })).json() as any;
+    expect(rejected.purposes[0].state).toBe('denied');
+  });
+
+  it('answers access at once, downloadable only by the owner', async () => {
+    const res = await call('/requests', { method: 'POST', body: { type: 'access' }, user: '3' });
+    expect(res.status).toBe(201);
+    const r = await res.json() as any;
+    expect(r).toMatchObject({ type: 'access', status: 'completed', downloadable: true });
+    const full = await (await call(`/requests/${r.id}`, { user: '3' })).json() as any;
+    expect(full.response.export.personal_data.profile.email).toBe('u3@example.test');
+    expect((await call(`/requests/${r.id}`, { user: '4' })).status).toBe(404);
+  });
+
+  it('validates nominations and unknown types', async () => {
+    expect((await call('/requests', { method: 'POST', body: { type: 'nomination' }, user: '5' })).status).toBe(422);
+    expect((await call('/requests', { method: 'POST', body: { type: 'teleport' }, user: '5' })).status).toBe(422);
+    const ok = await call('/requests', { method: 'POST', body: { type: 'erasure', message: 'Please delete' }, user: '5' });
+    expect(await ok.json() as any).toMatchObject({ type: 'erasure', status: 'open', downloadable: false });
+    const o = await (await call('/', { user: '5' })).json() as any;
+    expect(o.restricted).toBe(true);
+  });
+
+  it('serves the public notice; 404 for unknown purposes', async () => {
+    const n = await (await call('/notice/marketing')).json() as any;
+    expect(n.body).toContain('Offers by email.');
+    expect((await call('/notice/nope')).status).toBe(404);
+  });
+
+  it('rate-limits request creation', async () => {
+    let last = 0;
+    for (let i = 0; i < 11; i++) last = (await call('/requests', { method: 'POST', body: { type: 'grievance' }, user: '6' })).status;
+    expect(last).toBe(429);
+  });
+});
+
+describe('caching', () => {
+  it('marks every answer no-store, errors included', async () => {
+    for (const path of ['/', '/banner', '/notice/marketing']) expect((await call(path)).headers.get('cache-control')).toBe('no-store');
+  });
+});

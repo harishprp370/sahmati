@@ -98,6 +98,10 @@ Paths, middleware, which purposes and request types are shown, and whether acces
 | POST | `/api/privacy/requests` | `{"type": "access", "message": "..."}` |
 | GET | `/api/privacy/requests/{id}` | status and response (own requests only) |
 | GET | `/api/privacy/notice/{purpose}` | current notice (public) |
+| GET | `/api/privacy/banner` | banner purposes and choices (guests too, visitor cookie; `web` middleware) |
+| POST | `/api/privacy/banner` | `{"choice": "accept" \| "reject" \| "custom", "purposes": [...]}` |
+
+The full contract is in [spec/http.md](../../spec/http.md). Answers are sent with `Cache-Control: no-store`. [`@sahmati/widgets`](../widgets) provides ready-made web components and React components for this API.
 
 Errors come back as `422 {"error": "CHILD_NEEDS_GUARDIAN", "message": "..."}`.
 
