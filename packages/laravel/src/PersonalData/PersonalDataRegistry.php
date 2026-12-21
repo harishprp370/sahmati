@@ -90,6 +90,53 @@ class PersonalDataRegistry
     }
 
     /**
+     * Files in any Laravel disk: local, AWS S3, Google Cloud Storage, Azure Blob, Cloudflare R2, MinIO...
+     *
+     *   ->storage('avatars', disk: 's3', paths: ['avatars/{id}.jpg', 'uploads/{id}/'])
+     *
+     * {id} is the person's id; a path ending in "/" means every file under that folder.
+     */
+    public function storage(string $name, string $disk, array $paths, ?string $for = null): self
+    {
+        $source = new \Sahmati\Laravel\Connectors\StorageSource($disk, $paths);
+        $matches = $this->typeMatcher($for);
+
+        return $this->handler(
+            $name,
+            export: fn (PrincipalRef $ref) => $matches($ref) ? $source->export($ref) : [],
+            erase: fn (PrincipalRef $ref, Closure $isHeld) => $matches($ref) ? $source->erase($ref, $isHeld) : [],
+        );
+    }
+
+    /**
+     * Another system with an HTTP API (CRM, support desk, analytics...).
+     *
+     *   ->http('crm', export: 'https://crm.example/api/people/{id}', erase: 'https://crm.example/api/people/{id}',
+     *          headers: ['Authorization' => 'Bearer '.env('CRM_TOKEN')])
+     *
+     * Export is a GET returning JSON; erase is a DELETE (or $eraseMethod) and must return 2xx.
+     */
+    public function http(string $name, ?string $export = null, ?string $erase = null, array $headers = [], string $eraseMethod = 'delete', ?string $for = null): self
+    {
+        $source = new \Sahmati\Laravel\Connectors\HttpSource($name, $export, $erase, $headers, $eraseMethod);
+        $matches = $this->typeMatcher($for);
+
+        return $this->handler(
+            $name,
+            export: fn (PrincipalRef $ref) => $matches($ref) ? $source->export($ref) : [],
+            erase: fn (PrincipalRef $ref, Closure $isHeld) => $matches($ref) ? $source->erase($ref, $isHeld) : [],
+        );
+    }
+
+    /** Matcher for a principal type; null = the app's main principal (first model registered). */
+    private function typeMatcher(?string $for): Closure
+    {
+        $type = $for !== null && class_exists($for) ? (new $for)->getMorphClass() : $for;
+
+        return fn (PrincipalRef $ref) => $ref->type === ($type ?? $this->primaryType ?? $ref->type);
+    }
+
+    /**
      * Custom data source (an API, a file store, ...).
      *
      * @param  Closure(PrincipalRef): array  $export
@@ -121,6 +168,9 @@ class PersonalDataRegistry
     public function erase(PrincipalRef $ref): array
     {
         $isHeld = fn (string $resource) => $this->holds->isHeld($ref, $resource);
+
+        // Processors need to know who to erase; capture that before it's gone.
+        app(\Sahmati\Laravel\Processors\ProcessorNotifier::class)->capture($ref);
 
         $done = [];
         foreach ($this->handlers as $h) {

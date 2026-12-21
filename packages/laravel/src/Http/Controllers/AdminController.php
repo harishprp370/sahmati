@@ -120,4 +120,23 @@ class AdminController extends Controller
 
         return back()->with('sahmati.status', 'Saved.');
     }
+
+    public function processors(Request $request)
+    {
+        $status = $request->query('status');
+
+        return view('sahmati::admin.processors', [
+            'notifications' => \Sahmati\Laravel\Models\ProcessorNotification::query()
+                ->when($status, fn ($q) => $q->where('status', $status))
+                ->latest()->paginate(50)->withQueryString(),
+            'failed' => \Sahmati\Laravel\Models\ProcessorNotification::query()->where('status', 'failed')->count(),
+            'configured' => app(\Sahmati\Laravel\Processors\ProcessorNotifier::class)->configured(),
+            'status' => $status,
+        ]);
+    }
+
+    public function retryProcessors(\Sahmati\Laravel\Processors\ProcessorNotifier $notifier)
+    {
+        return back()->with('sahmati.status', $notifier->retryFailed().' notification(s) queued again.');
+    }
 }

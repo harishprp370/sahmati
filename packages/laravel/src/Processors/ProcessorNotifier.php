@@ -1,0 +1,139 @@
+<?php
+
+namespace Sahmati\Laravel\Processors;
+
+use Closure;
+use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Support\Str;
+use Sahmati\Laravel\Events\ConsentWithdrawn;
+use Sahmati\Laravel\Events\PrincipalErased;
+use Sahmati\Laravel\Models\ProcessorNotification;
+use Sahmati\Laravel\Support\PrincipalRef;
+
+/**
+ * Tells processors (s.2(k)) when a person withdraws consent (s.6(6)) or is erased (s.8(7)(b)).
+ *
+ * config('sahmati.processors.mailer.notify') = ['webhook' => 'https://...', 'secret' => env('MAILER_SECRET')]
+ *                                           or ['class' => App\Privacy\TellMailer::class]   // implements Notifier
+ *
+ * Sends are queued with retries and every attempt is logged in processor_notifications.
+ */
+class ProcessorNotifier
+{
+    private ?Closure $identify = null;
+
+    /** @var array<string, array> identifiers captured just before erasure */
+    private array $captured = [];
+
+    public function __construct(private Config $config) {}
+
+    /**
+     * What processors need to find the person in their own system, e.g. their email.
+     * Called before erasure, so the values still exist.
+     *
+     *   Sahmati::processors()->identifyUsing(fn (PrincipalRef $ref, string $processor) => ['email' => User::find($ref->id)?->email]);
+     */
+    public function identifyUsing(Closure $callback): self
+    {
+        $this->identify = $callback;
+
+        return $this;
+    }
+
+    /** Remember identifiers before the data is erased. */
+    public function capture(PrincipalRef $ref): void
+    {
+        if ($this->identify === null) {
+            return;
+        }
+        foreach ($this->configured() as $key => $processor) {
+            $this->captured["{$ref->type}|{$ref->id}|{$key}"] ??= (array) ($this->identify)($ref, $key);
+        }
+    }
+
+    public function handleWithdrawn(ConsentWithdrawn $event): void
+    {
+        $this->queue($event->principal, $event->processors, $event->name(), [
+            'purpose' => $event->record->purpose_key,
+            'instruction' => 'stop_processing',
+        ]);
+    }
+
+    public function handleErased(PrincipalErased $event): void
+    {
+        $this->queue($event->principal, $event->processors, $event->name(), [
+            'instruction' => 'erase',
+        ]);
+    }
+
+    /** Record the notifications, then send them on the queue (after the DB commit). */
+    public function queue(PrincipalRef $ref, array $processorKeys, string $event, array $extra): array
+    {
+        $created = [];
+        foreach ($processorKeys as $key) {
+            $processor = $this->configured()[$key] ?? null;
+            if ($processor === null) {
+                continue;   // no notify setting: the app handles this processor itself
+            }
+
+            $notification = ProcessorNotification::query()->create($ref->columns() + [
+                'processor' => $key,
+                'event' => $event,
+                'channel' => isset($processor['notify']['webhook']) ? 'webhook' : 'class',
+                'payload' => [
+                    'event' => $event,
+                    'processor' => $key,
+                    'principal' => $ref->toArray(),
+                    'identifiers' => $this->identifiers($ref, $key),
+                    'data_items' => $processor['data_items'] ?? [],
+                    'at' => now()->toIso8601ZuluString(),
+                ] + $extra,
+            ]);
+
+            dispatch(new SendProcessorNotification($notification->id))->afterCommit();
+            $created[] = $notification;
+        }
+
+        return $created;
+    }
+
+    /** Send again everything that failed. */
+    public function retryFailed(): int
+    {
+        $failed = ProcessorNotification::query()->where('status', 'failed')->get();
+        foreach ($failed as $n) {
+            $n->update(['status' => 'pending']);
+            dispatch(new SendProcessorNotification($n->id));
+        }
+
+        return $failed->count();
+    }
+
+    /** "sha256=<hex>" over "<timestamp>.<body>"; processors should reject old timestamps. */
+    public static function signature(string $secret, string $timestamp, string $body): string
+    {
+        return 'sha256='.hash_hmac('sha256', $timestamp.'.'.$body, $secret);
+    }
+
+    /** @return array<string, array> processors with a notify setting */
+    public function configured(): array
+    {
+        return array_filter((array) $this->config->get('sahmati.processors', []),
+            fn ($p) => is_array($p) && (isset($p['notify']['webhook']) || isset($p['notify']['class'])));
+    }
+
+    private function identifiers(PrincipalRef $ref, string $key): array
+    {
+        $captureKey = "{$ref->type}|{$ref->id}|{$key}";
+        if (isset($this->captured[$captureKey])) {
+            return $this->captured[$captureKey];
+        }
+
+        return $this->identify ? (array) ($this->identify)($ref, $key) : [];
+    }
+
+    public static function deliveryId(): string
+    {
+        return (string) Str::ulid();
+    }
+}

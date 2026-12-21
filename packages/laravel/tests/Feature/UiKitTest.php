@@ -77,6 +77,7 @@ it('keeps the staff console closed until the gate is defined', function () {
     Gate::define('sahmati.admin', fn ($u) => $u->is_staff);
     $staff = UiUser::query()->create(['name' => 'Staff', 'is_staff' => true]);
     $this->actingAs($staff)->get('/privacy-admin')->assertOk()->assertSee('overdue');
+    $this->get('/privacy-admin/processors')->assertOk()->assertSee('Processor notifications');
 });
 
 it('lets staff complete and reject requests and record breaches', function () {

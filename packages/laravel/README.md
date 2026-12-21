@@ -16,6 +16,7 @@ DPDP Act building blocks for Laravel. Consent, notices, rights requests, logs, r
 - [Retention](#retention)
 - [Breaches](#breaches)
 - [Re-notice for existing users](#re-notice-for-existing-users)
+- [Connectors: cloud storage, other systems, processors](#connectors)
 - [Events](#events)
 - [Scheduling](#scheduling)
 - [What Sahmati does not do](#what-sahmati-does-not-do)
@@ -54,7 +55,7 @@ Route::sahmatiApi();   // optional JSON API for SPAs and mobile apps
 |---|---|---|
 | Privacy centre: turn uses on or off, consent history, requests, download my data | `/privacy` | signed-in person |
 | Current privacy notice | `/privacy/notice` | anyone |
-| Staff console: requests by due date, complete or reject with a reason, holds, breach register, Board report | `/privacy-admin` | staff |
+| Staff console: requests by due date, complete or reject with a reason, holds, breach register, Board report, processor notifications | `/privacy-admin` | staff |
 
 **Staff access** is denied until you define the Gate:
 
@@ -296,6 +297,71 @@ Sahmati::notices()->acknowledge($notice, $user);   // when they open or accept i
 
 Each person gets it once, so running it again is safe.
 
+## Connectors
+
+Personal data often lives outside your database, and processors (mail, payments, analytics) hold copies. Connectors bring them into access and erasure requests.
+
+### Files on cloud storage: AWS S3, Google Cloud Storage, Azure Blob, R2, MinIO
+
+These use your Laravel filesystem disks, so any driver works. Configure the disk in `config/filesystems.php` (install the matching Flysystem adapter), then:
+
+```php
+Sahmati::personalData()->storage('uploads', disk: 's3', paths: [
+    'avatars/{id}.jpg',      // one file
+    'documents/{id}/',       // everything under this folder
+]);
+```
+
+Access requests list the files (path, size, date), and erasure deletes them. To keep a file, put it under a hold: `['disk:s3/documents/5/invoice.pdf']`.
+
+### Other systems over HTTP: CRM, support desk, analytics
+
+```php
+Sahmati::personalData()->http('crm',
+    export: 'https://crm.example.com/api/people/{id}',   // GET, returns JSON
+    erase: 'https://crm.example.com/api/people/{id}',    // DELETE, must return 2xx (404 = nothing there)
+    headers: ['Authorization' => 'Bearer '.config('services.crm.token')],
+);
+```
+
+If the erase call fails, the whole erasure fails and the request stays open, so nothing is reported as erased when it wasn't.
+
+### Telling processors automatically (s.6(6), s.8(7)(b))
+
+When someone withdraws consent or is erased, every processor with a `notify` setting is told:
+
+```php
+'processors' => [
+    'mailer' => [
+        'name' => 'Mail Co', 'purposes' => ['marketing'], 'data_items' => ['email'],
+        'notify' => ['webhook' => 'https://mailco.example/hooks/privacy', 'secret' => env('MAILCO_WEBHOOK_SECRET')],
+    ],
+    'payments' => [
+        'name' => 'PayCo', 'purposes' => ['billing'], 'data_items' => ['name', 'email'],
+        'notify' => ['class' => App\Privacy\TellPayCo::class],   // implements Sahmati\Laravel\Processors\Notifier, e.g. calls their SDK
+    ],
+],
+```
+
+```php
+// Processors need to recognise the person. This runs BEFORE erasure, so the email still exists.
+Sahmati::processors()->identifyUsing(fn (PrincipalRef $ref, string $processor) => [
+    'email' => User::find($ref->id)?->email,
+]);
+```
+
+- **Webhooks are signed.** The body is JSON. `X-Sahmati-Signature: sha256=HMAC_SHA256(secret, X-Sahmati-Timestamp + "." + body)`. The receiver should check the signature and reject old timestamps.
+- **Queued with retries:** 1m, 5m, 15m, 1h, then 6h. Every attempt is logged, which is your proof the processor was told. With the `sync` queue a failure is logged but never breaks the person's request.
+- **Identifiers are encrypted** while waiting, and removed once delivered.
+- After the last retry, `ProcessorNotificationFailed` fires. You can follow up from **Staff → Processors**, or run `php artisan sahmati:processors --retry`.
+
+Body example:
+
+```json
+{"event":"consent.withdrawn","delivery_id":"01J...","processor":"mailer","principal":{"type":"App\\Models\\User","id":"5"},
+ "identifiers":{"email":"asha@example.com"},"data_items":["email"],"purpose":"marketing","instruction":"stop_processing","at":"2027-06-01T10:00:00Z"}
+```
+
 ## Events
 
 Each event is a Laravel event with a spec name in `::NAME` and a `toArray()` payload. Listen for them to send emails, call processors, and so on.
@@ -309,6 +375,7 @@ Each event is a Laravel event with a spec name in `::NAME` and a `toArray()` pay
 | `DataShared` | Shared with a processor |
 | `RetentionDue`, `InactivityNotice` | Retention job |
 | `BreachRecorded`, `BreachReportDueSoon`, `BreachReportOverdue` | Breaches |
+| `ProcessorNotificationFailed` | A processor could not be told after every retry |
 
 ## Scheduling
 
@@ -320,7 +387,7 @@ Schedule::command('sahmati:retention')->daily();
 
 ## What Sahmati does not do
 
-- **Send anything.** You send emails, SMS and Board reports. Sahmati records them and reminds you.
+- **Send messages to people or the Board.** You send emails, SMS and Board reports; Sahmati records them and reminds you. (Processor webhooks are the one thing it sends, if you configure them.)
 - **Verify identity.** Your app checks who someone is. Sahmati records how.
 - **Decide your legal position.** Purposes, legitimate uses, retention periods and exemptions are your call.
 - **Act as a Consent Manager** under Rule 4. It's a library, not a registered platform.

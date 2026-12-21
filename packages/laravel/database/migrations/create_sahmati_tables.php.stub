@@ -196,6 +196,25 @@ return new class extends Migration
         });
 
         $this->upMarkers();
+        $this->upProcessorNotifications();
+    }
+
+    public function upProcessorNotifications(): void
+    {
+        // Proof that processors were told to stop or erase (s.6(6), s.8(7)(b)).
+        Schema::create($this->t('processor_notifications'), function (Blueprint $table) {
+            $table->ulid('id')->primary();
+            $table->string('processor');
+            $table->string('event');
+            $this->principal($table);
+            $table->longText('payload');                  // encrypted
+            $table->string('channel');                    // webhook | class
+            $table->string('status')->default('pending')->index();   // pending | delivered | failed
+            $table->unsignedInteger('attempts')->default(0);
+            $table->text('last_error')->nullable();
+            $table->dateTime('delivered_at')->nullable();
+            $table->timestamps();
+        });
     }
 
     public function upMarkers(): void
@@ -212,7 +231,7 @@ return new class extends Migration
     public function down(): void
     {
         foreach ([
-            'markers', 'notice_deliveries', 'breach_notifications', 'breaches', 'sharing_logs', 'processing_logs',
+            'processor_notifications', 'markers', 'notice_deliveries', 'breach_notifications', 'breaches', 'sharing_logs', 'processing_logs',
             'holds', 'data_requests', 'nominees', 'guardians', 'principal_states', 'consents', 'notices', 'purposes',
         ] as $name) {
             Schema::dropIfExists($this->t($name));

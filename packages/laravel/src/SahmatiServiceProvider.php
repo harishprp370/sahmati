@@ -31,6 +31,7 @@ class SahmatiServiceProvider extends PackageServiceProvider
                 SyncPurposesCommand::class,
                 \Sahmati\Laravel\Commands\DeadlinesCommand::class,
                 \Sahmati\Laravel\Commands\RetentionCommand::class,
+                \Sahmati\Laravel\Commands\ProcessorsCommand::class,
             ]);
     }
 
@@ -49,11 +50,17 @@ class SahmatiServiceProvider extends PackageServiceProvider
         $this->app->singleton(\Sahmati\Laravel\Requests\RequestManager::class);
         $this->app->singleton(\Sahmati\Laravel\Breaches\BreachManager::class);
         $this->app->singleton(\Sahmati\Laravel\Retention\RetentionManager::class);
+        $this->app->singleton(\Sahmati\Laravel\Processors\ProcessorNotifier::class);
     }
 
     public function packageBooted(): void
     {
         $this->app->make(Router::class)->aliasMiddleware('sahmati.consent', RequireConsent::class);
+
+        // Tell processors on withdrawal and erasure (only those with a 'notify' setting).
+        $events = $this->app->make(\Illuminate\Contracts\Events\Dispatcher::class);
+        $events->listen(\Sahmati\Laravel\Events\ConsentWithdrawn::class, [\Sahmati\Laravel\Processors\ProcessorNotifier::class, 'handleWithdrawn']);
+        $events->listen(\Sahmati\Laravel\Events\PrincipalErased::class, [\Sahmati\Laravel\Processors\ProcessorNotifier::class, 'handleErased']);
 
         // <x-sahmati::consent-form />, <x-sahmati::banner />
         \Illuminate\Support\Facades\Blade::anonymousComponentPath(__DIR__.'/../resources/views/components', 'sahmati');

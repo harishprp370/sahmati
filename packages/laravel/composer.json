@@ -53,5 +53,11 @@
         }
     },
     "minimum-stability": "stable",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "suggest": {
+        "league/flysystem-aws-s3-v3": "Files on AWS S3, Cloudflare R2 or MinIO as a personal data source",
+        "spatie/laravel-google-cloud-storage": "Files on Google Cloud Storage as a personal data source",
+        "azure-oss/storage-blob-laravel": "Files on Azure Blob Storage as a personal data source",
+        "guzzlehttp/guzzle": "HTTP data sources and processor webhooks (included with Laravel)"
+    }
 }

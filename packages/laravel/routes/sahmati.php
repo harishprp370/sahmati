@@ -34,5 +34,7 @@ Route::middleware($ui['middleware'] ?? ['web'])->name('sahmati.')->group(functio
             Route::post('breaches', [AdminController::class, 'storeBreach'])->name('breaches.store');
             Route::get('breaches/{id}', [AdminController::class, 'showBreach'])->name('breach');
             Route::post('breaches/{id}', [AdminController::class, 'updateBreach'])->name('breach.update');
+            Route::get('processors', [AdminController::class, 'processors'])->name('processors');
+            Route::post('processors/retry', [AdminController::class, 'retryProcessors'])->name('processors.retry');
         });
 });

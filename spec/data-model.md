@@ -135,3 +135,6 @@ principal ref, `recipient_id` (processor or other fiduciary), `recipient_kind` (
 
 ## Marker
 `key` (unique), `at`. Records one-time job actions so they are not repeated (e.g. `retention.due` per withdrawal).
+
+## ProcessorNotification
+`processor`, `event`, principal ref, `payload` (encrypted), `channel` (`webhook` | `class`), `status` (`pending` | `delivered` | `failed`), `attempts`, `last_error`, `delivered_at`.

@@ -43,7 +43,12 @@ return [
 
     // Vendors who process data for you (s.8(2)).
     'processors' => [
-        // 'mailer' => ['name' => 'Mail Co', 'purposes' => ['marketing'], 'data_items' => ['email'], 'contract_has_security_clause' => true],
+        // 'mailer' => [
+        //     'name' => 'Mail Co', 'purposes' => ['marketing'], 'data_items' => ['email'], 'contract_has_security_clause' => true,
+        //     // Optional: tell them automatically on withdrawal and erasure (queued, retried, logged).
+        //     'notify' => ['webhook' => 'https://mailco.example/hooks/privacy', 'secret' => env('MAILCO_WEBHOOK_SECRET')],
+        //     // or: 'notify' => ['class' => App\Privacy\TellMailCo::class],   // implements Sahmati\Laravel\Processors\Notifier
+        // ],
     ],
 
     'consent' => [

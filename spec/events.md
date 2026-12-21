@@ -23,3 +23,4 @@ Every payload has `event`, `at` and, where relevant, `principal: {type, id}` and
 | `breach.report_overdue` | B-2 | breach_id |
 | `data.shared` | L-1 | recipient_id, data_items |
 | `retention.due` | H-4 | purpose (fired once per withdrawal) |
+| `processor.notification_failed` | PN-3 | processor, source_event, attempts, error |

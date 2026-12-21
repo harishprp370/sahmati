@@ -93,6 +93,12 @@ class Sahmati
         return $this->container->make(\Sahmati\Laravel\Retention\RetentionManager::class);
     }
 
+    /** Processor notifications on withdrawal and erasure. */
+    public function processors(): \Sahmati\Laravel\Processors\ProcessorNotifier
+    {
+        return $this->container->make(\Sahmati\Laravel\Processors\ProcessorNotifier::class);
+    }
+
     /** Helpers shared by the ready-made screens and API (consent forms, requests). */
     public function ui(): \Sahmati\Laravel\Ui\PrivacyCentre
     {

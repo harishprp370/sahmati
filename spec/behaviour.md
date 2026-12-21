@@ -59,3 +59,12 @@ Each rule has an ID. Conformance cases reference these IDs.
 
 ## Re-notice
 - **RN-1** A campaign sends the given notice to each principal in the audience once, records the delivery, and emits `notice.delivered` per principal.
+
+## Processor notifications (PN)
+- **PN-1** On `consent.withdrawn` and `principal.erased`, an implementation MAY notify each listed processor that has a `notify` setting, recording one ProcessorNotification per processor (status `pending` → `delivered` | `failed`).
+- **PN-2** Webhook bodies are JSON with `event`, `delivery_id`, `principal`, `identifiers`, `data_items`, `at`, and `purpose` (withdrawal) or `instruction: "erase"`. Headers: `X-Sahmati-Event`, `X-Sahmati-Delivery`, `X-Sahmati-Timestamp`, and when a secret is set `X-Sahmati-Signature: sha256=HMAC_SHA256(secret, timestamp + "." + body)`.
+- **PN-3** Identifiers are captured before erasure, stored encrypted, and removed once delivered. Delivery is retried with backoff; after the last try, `processor.notification_failed` is emitted.
+
+## Data sources (DS)
+- **DS-1** Besides the app's own models, personal data sources may be files on a storage disk (resource `disk:<disk>/<path>`) or HTTP APIs (resource `http:<name>/<id>`). Holds apply to these resources the same way.
+- **DS-2** An HTTP erase that fails MUST fail the erasure, so the request is not marked complete.
