@@ -60,7 +60,7 @@ export class Notices {
       const rows = await db.selectFrom('notices').selectAll()
         .where('locale', '=', loc).where('published_at', 'is not', null)
         .where('purpose_keys', 'like', `%${JSON.stringify(purposeKey)}%`)
-        .orderBy('published_at', 'desc').orderBy('id', 'desc').execute();
+        .orderBy('published_at', 'desc').orderBy('id', 'desc').limit(1).execute();   // the quoted key matches only that element
       const hit = rows.map(toNotice).find((n) => n.purpose_keys.includes(purposeKey));
       if (hit) return hit;
     }

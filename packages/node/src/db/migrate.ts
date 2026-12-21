@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { type CreateTableBuilder, type Kysely, sql } from 'kysely';
 import type { SahmatiDatabase } from './schema.js';
+import { ulid } from '../support.js';
 
 type Builder = CreateTableBuilder<string, never>;
 const TS = 'varchar(30)';
@@ -67,6 +69,7 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('at', TS, (c) => c.notNull())
     .execute();
   await index('consents_lookup', 'consents', ['principal_type', 'principal_id', 'purpose_key', 'id']);
+  await index('consents_latest', 'consents', ['principal_type', 'principal_id', 'purpose_key', 'at']);
 
   await principal(base(table('principal_states')))
     .addColumn('is_child', 'integer', (c) => c.notNull().defaultTo(0))
@@ -116,8 +119,12 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('law_ref', 'varchar(255)')
     .addColumn('scope', text)
     .addColumn('until', TS)
+    .addColumn('resource', text)
+    .addColumn('resource_hash', 'varchar(64)')
     .execute();
   await index('holds_ref', 'holds', ['principal_type', 'principal_id']);
+  await upgradeHolds(any, prefix);
+  await index('holds_resource', 'holds', ['principal_type', 'principal_id', 'resource_hash'], true);
 
   await principal(base(table('processing_logs')))
     .addColumn('actor', 'varchar(191)')
@@ -193,4 +200,39 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .execute();
 
   void sql; // reserved for dialect-specific tweaks
+}
+
+/**
+ * 0.1.0 kept one Rule 8(3) hold per person with a growing JSON scope. Add holds.resource if it
+ * is missing and split each such hold into one row per resource. Runs once: split rows have a
+ * resource, so later runs find nothing to do.
+ */
+async function upgradeHolds(db: Kysely<any>, prefix: string): Promise<void> {
+  const tables = await db.introspection.getTables();
+  const holds = tables.find((t) => t.name === `${prefix}holds`);
+  if (holds && !holds.columns.some((c) => c.name === 'resource_hash')) {
+    await db.schema.alterTable('holds').addColumn('resource', 'text').execute();
+    await db.schema.alterTable('holds').addColumn('resource_hash', 'varchar(64)').execute();
+  }
+
+  let after = '';
+  for (;;) {
+    const batch = await db.selectFrom('holds').selectAll().where('kind', '=', 'rule_8_3').where('resource_hash', 'is', null)
+      .where('scope', 'is not', null).where('id', '>', after).orderBy('id').limit(500).execute();
+    if (batch.length === 0) return;
+    for (const hold of batch) {
+      after = hold.id;
+      const scope: unknown = JSON.parse(hold.scope);
+      const resources = Array.isArray(scope) ? [...new Set(scope.map(String))] : [];
+      if (resources.length === 0) continue;
+      const hash = (r: string) => createHash('sha256').update(r).digest('hex');
+      await db.transaction().execute(async (trx) => {
+        await trx.updateTable('holds').set({ resource: resources[0], resource_hash: hash(resources[0]!), scope: JSON.stringify([resources[0]]) })
+          .where('id', '=', hold.id).execute();
+        for (const resource of resources.slice(1)) {
+          await trx.insertInto('holds').values({ ...hold, id: ulid(), resource, resource_hash: hash(resource), scope: JSON.stringify([resource]) }).execute();
+        }
+      });
+    }
+  }
 }

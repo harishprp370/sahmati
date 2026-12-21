@@ -24,6 +24,7 @@ class Consent extends Model
         static::updating(function () {
             throw new LogicException('Consent records are append-only (C-1).');
         });
+        static::created(fn (self $c) => \Sahmati\Laravel\Consent\ConsentMemo::forgetFor($c));
     }
 
     public function notice()

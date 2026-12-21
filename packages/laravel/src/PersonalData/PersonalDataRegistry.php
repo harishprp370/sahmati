@@ -78,13 +78,13 @@ class PersonalDataRegistry
 
         return $this->handler(
             $name,
-            export: fn (PrincipalRef $ref) => $matches($ref) ? $query($ref)->get()->map->personalDataExport()->all() : [],
+            export: fn (PrincipalRef $ref) => $matches($ref) ? $query($ref)->lazyById(500)->map->personalDataExport()->values()->all() : [],
             erase: function (PrincipalRef $ref, Closure $isHeld) use ($query, $matches, $softDeletes) {
                 if (! $matches($ref)) {
                     return [];
                 }
                 $done = [];
-                foreach ($query($ref)->get() as $row) {
+                foreach ($query($ref)->lazyById(500) as $row) {   // streamed: a person may have many rows
                     $resource = $row->personalDataResource();
                     if ($isHeld($resource)) {
                         continue;

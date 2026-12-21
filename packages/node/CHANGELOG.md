@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Rule 8(3) log holds are one row per resource (`resource`, `resource_hash`, unique per person); `migrate()` adds the columns and splits older holds.
+- The retention job pages every scan by id (500 rows), filters inactive people by cut-off date in SQL, and skips already-reported withdrawals in SQL.
+- Fixed: the table-prefix plugin also prefixed query aliases (`consents as c`), which broke the purpose-retention query. It now prefixes only Sahmati's own tables.
+- New index `consents (principal_type, principal_id, purpose_key, at)`.
+
 ## 0.1.0 (unreleased)
 
 First release. Implements spec 0.1.0 and passes all 17 conformance cases.

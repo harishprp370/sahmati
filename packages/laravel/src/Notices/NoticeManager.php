@@ -83,16 +83,24 @@ class NoticeManager
     {
         $locale ??= $this->config->get('sahmati.locale', 'en');
 
+        $memo = app(NoticeMemo::class);
+
+        return ($memo->current["{$locale}\0{$purposeKey}"] ??= [$this->findCurrent($purposeKey, $locale)])[0];
+    }
+
+    private function findCurrent(string $purposeKey, string $locale): ?Notice
+    {
         foreach (array_unique([$locale, 'en']) as $try) {
+            // The newest published notice listing this purpose, found in SQL.
             $notice = Notice::query()
                 ->whereNotNull('published_at')
                 ->where('locale', $try)
+                ->whereJsonContains('purpose_keys', $purposeKey)
                 ->orderByDesc('published_at')
                 ->orderByDesc('version')
-                ->get()
-                ->first(fn (Notice $n) => $n->covers($purposeKey));
+                ->first();
 
-            if ($notice) {
+            if ($notice?->covers($purposeKey)) {
                 return $notice;
             }
         }

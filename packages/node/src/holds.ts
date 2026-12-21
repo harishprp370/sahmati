@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { type Context, type Db, stamps } from './context.js';
 import { type Hold, hold as toHold } from './records.js';
 import { iso, json, type PrincipalLike, type PrincipalRef, principalColumns, principalRef } from './support.js';
@@ -17,7 +18,7 @@ export class Holds {
     if (!HOLD_KINDS.includes(kind)) throw new TypeError(`Unknown hold kind '${kind}'.`);
     const row = {
       ...stamps(this.ctx), ...principalColumns(principalRef(p)), kind, law_ref: lawRef,
-      until: until === null ? null : iso(new Date(until)), scope: json(scope),
+      until: until === null ? null : iso(new Date(until)), scope: json(scope), resource: null, resource_hash: null,
     };
     await db.insertInto('holds').values(row).execute();
     return toHold(row);
@@ -43,18 +44,37 @@ export class Holds {
     return (await this.active(p, db)).some((h) => (h.scope ?? []).includes(`purpose:${purpose}`));
   }
 
-  /** Rule 8(3): logged data is kept at least a year from processing (H-1). */
+  /**
+   * Rule 8(3): logged data is kept at least a year from processing (H-1).
+   * One hold row per logged resource (unique key), so each resource is kept only as long as its
+   * own logs need, and concurrent logs never lose an extension: the end date only moves forward,
+   * in a single conditional UPDATE.
+   */
   async extendLogHold(ref: PrincipalRef, resource: string | null, until: Date, db: Db = this.ctx.db): Promise<void> {
     if (!resource) return;
-    const existing = (await this.active(ref, db)).find((h) => h.kind === 'rule_8_3');
-    if (!existing) {
-      await this.add(ref, 'rule_8_3', 'DPDP Rules 2025, rule 8(3)', until, [resource], db);
+    const untilIso = iso(until);
+    const key = createHash('sha256').update(resource).digest('hex');
+    const extend = () => db.updateTable('holds').set({ until: untilIso, updated_at: iso(this.ctx.clock.now()) })
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id)
+      .where('resource_hash', '=', key).where('until', '<', untilIso).execute();
+    const exists = async () => (await db.selectFrom('holds').select('id')
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id)
+      .where('resource_hash', '=', key).executeTakeFirst()) !== undefined;
+
+    if (await exists()) {
+      await extend();
       return;
     }
-    const scope = [...new Set([...(existing.scope ?? []), resource])];
-    const newUntil = existing.until && existing.until > iso(until) ? existing.until : iso(until);
-    await db.updateTable('holds').set({ scope: json(scope), until: iso(new Date(newUntil)), updated_at: iso(this.ctx.clock.now()) })
-      .where('id', '=', existing.id).execute();
+    const row = {
+      ...stamps(this.ctx), ...principalColumns(ref), kind: 'rule_8_3', law_ref: 'DPDP Rules 2025, rule 8(3)',
+      until: untilIso, scope: json([resource]), resource, resource_hash: key,
+    };
+    try {
+      await db.insertInto('holds').values(row).execute();
+    } catch (error) {
+      if (!/unique|duplicate|constraint/i.test(String((error as Error)?.message ?? error))) throw error;
+      await extend();   // another log created it first
+    }
   }
 
   /** Summary for responses: kind, law_ref, until. */

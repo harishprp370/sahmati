@@ -25,6 +25,12 @@ class Notice extends Model
                 throw new LogicException('Published notices cannot be changed; publish a new version (N-2).');
             }
         });
+        // A new or newly published notice may be the current one now.
+        static::saved(function () {
+            if (app()->resolved(\Sahmati\Laravel\Notices\NoticeMemo::class)) {
+                app(\Sahmati\Laravel\Notices\NoticeMemo::class)->current = [];
+            }
+        });
     }
 
     public function covers(string $purposeKey): bool

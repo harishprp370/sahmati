@@ -43,6 +43,10 @@ export interface DataRequestTable extends Base, Principal {
 }
 export interface HoldTable extends Base, Principal {
   kind: string; law_ref: string | null; scope: string | null; until: string | null;
+  /** The one resource a Rule 8(3) log hold keeps (one row per resource); null for other holds. */
+  resource?: string | null;
+  /** SHA-256 of resource, for the unique key (short enough for MySQL indexes). */
+  resource_hash?: string | null;
 }
 export interface ProcessingLogTable extends Base, Principal {
   actor: string | null; action: string; purpose_key: string | null; resource: string | null; fields: string | null; at: string;

@@ -48,7 +48,7 @@ class RetentionManager
     public function eraseReleased(): int
     {
         $count = 0;
-        $pending = PrincipalState::query()->whereNotNull('restricted_at')->whereNull('anonymised_at')->get();
+        $pending = PrincipalState::query()->whereNotNull('restricted_at')->whereNull('anonymised_at')->lazyById(500);
 
         foreach ($pending as $state) {
             $ref = new PrincipalRef($state->principal_type, $state->principal_id);
@@ -97,19 +97,31 @@ class RetentionManager
             }
             $days = (int) ($purpose['retention_days'] ?? 0);
 
+            // Only withdrawals that are still the person's latest record for the purpose and
+            // haven't been reported yet, found in SQL, so handled ones aren't rescanned daily.
+            $consents = (new Consent)->getTable();
+            $markers = (new Marker)->getTable();
+            $connection = Consent::query()->getConnection();
+            $grammar = $connection->getQueryGrammar();
+            $consentId = $grammar->wrap("{$consents}.id");
+            $markerKey = in_array($connection->getDriverName(), ['mysql', 'mariadb'], true)
+                ? "concat('retention.due:', {$consentId})"
+                : "('retention.due:' || {$consentId})";
+
             $withdrawals = Consent::query()
                 ->where('purpose_key', $key)
                 ->where('action', Consent::WITHDRAW)
                 ->where('at', '<=', now()->subDays($days))
-                ->get();
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from("{$consents} as later")
+                    ->whereColumn('later.principal_type', "{$consents}.principal_type")
+                    ->whereColumn('later.principal_id', "{$consents}.principal_id")
+                    ->whereColumn('later.purpose_key', "{$consents}.purpose_key")
+                    ->where(fn ($w) => $w->whereColumn('later.at', '>', "{$consents}.at")
+                        ->orWhere(fn ($same) => $same->whereColumn('later.at', "{$consents}.at")->whereColumn('later.id', '>', "{$consents}.id"))))
+                ->whereNotExists(fn ($q) => $q->selectRaw('1')->from($markers)->whereRaw($grammar->wrap("{$markers}.key")." = {$markerKey}"))
+                ->lazyById(500);
 
             foreach ($withdrawals as $record) {
-                $latest = Consent::query()->where($record->only(['principal_type', 'principal_id']))
-                    ->where('purpose_key', $key)->orderByDesc('at')->orderByDesc('id')->first();
-                if ($latest?->id !== $record->id) {
-                    continue;   // granted again since
-                }
-
                 $ref = new PrincipalRef($record->principal_type, $record->principal_id);
                 Marker::once("retention.due:{$record->id}", function () use ($ref, $key, $record, &$count) {
                     $this->events->dispatch(new RetentionDue($ref, $key, $record->id));
@@ -130,7 +142,8 @@ class RetentionManager
         $count = 0;
         $noticeHours = max(48, (int) $this->config->get('sahmati.retention.inactivity.notice_hours', 48));
 
-        foreach ($this->inactiveCandidates() as [$state, $eraseAt]) {
+        $candidates = $this->inactiveCandidates(now()->addHours($noticeHours), fn ($q) => $q->whereNull('notified_inactivity_at'));
+        foreach ($candidates as [$state, $eraseAt]) {
             if ($state->notified_inactivity_at === null && now()->gte($eraseAt->subHours($noticeHours))) {
                 $state->update(['notified_inactivity_at' => now()]);
                 $this->events->dispatch(new InactivityNotice(new PrincipalRef($state->principal_type, $state->principal_id), $eraseAt));
@@ -150,7 +163,8 @@ class RetentionManager
         $count = 0;
         $noticeHours = max(48, (int) $this->config->get('sahmati.retention.inactivity.notice_hours', 48));
 
-        foreach ($this->inactiveCandidates() as [$state, $eraseAt]) {
+        $candidates = $this->inactiveCandidates(now(), fn ($q) => $q->whereNotNull('notified_inactivity_at')->whereNull('restricted_at'));
+        foreach ($candidates as [$state, $eraseAt]) {
             if ($state->notified_inactivity_at === null || $state->restricted_at !== null) {
                 continue;
             }
@@ -178,23 +192,35 @@ class RetentionManager
         return $count;
     }
 
-    /** @return list<array{0: PrincipalState, 1: CarbonImmutable}> */
-    private function inactiveCandidates(): array
+    /**
+     * People whose inactivity deadline falls on or before $by, streamed in id order.
+     * deadline = max(last_activity_at, rules commencement) + period, so the cut-off
+     * is a plain last_activity_at <= $by - period filter in SQL.
+     *
+     * @param  callable(\Illuminate\Database\Eloquent\Builder): mixed  $filter
+     * @return iterable<array{0: PrincipalState, 1: CarbonImmutable}>
+     */
+    private function inactiveCandidates(\DateTimeInterface $by, callable $filter): iterable
     {
         $period = (int) $this->config->get('sahmati.retention.inactivity.period_days', 1095);
         $floor = CarbonImmutable::parse($this->config->get('sahmati.retention.rules_commencement', '2027-05-13'));
+        $cutoff = CarbonImmutable::instance($by)->subDays($period);
+        if ($floor->gt($cutoff)) {
+            return;   // nobody's deadline can be before commencement + period
+        }
 
-        return PrincipalState::query()
+        $query = PrincipalState::query()
             ->whereNotNull('last_activity_at')
-            ->whereNull('anonymised_at')
-            ->get()
-            ->map(function (PrincipalState $s) use ($period, $floor) {
-                $start = CarbonImmutable::instance($s->last_activity_at);
-                $start = $start->lt($floor) ? $floor : $start;
+            ->where('last_activity_at', '<=', $cutoff)
+            ->whereNull('anonymised_at');
+        $filter($query);
 
-                return [$s, $start->addDays($period)];
-            })
-            ->all();
+        foreach ($query->lazyById(500) as $s) {
+            $start = CarbonImmutable::instance($s->last_activity_at);
+            $start = $start->lt($floor) ? $floor : $start;
+
+            yield [$s, $start->addDays($period)];
+        }
     }
 
     private function inactivityEnabled(): bool

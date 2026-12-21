@@ -58,26 +58,33 @@ class HoldManager
         return $this->active($principal)->contains(fn (Hold $h) => in_array("purpose:{$purpose}", $h->scope ?? [], true));
     }
 
-    /** Rule 8(3): keep logged data for at least a year from processing (H-1). */
+    /**
+     * Rule 8(3): keep logged data for at least a year from processing (H-1).
+     * One hold row per logged resource, so each resource is kept only as long as its
+     * own logs require. Insert-or-ignore on a unique key, then a conditional update,
+     * so concurrent logs never lose an extension.
+     */
     public function extendLogHold(PrincipalRef $ref, ?string $resource, DateTimeInterface $until): void
     {
         if ($resource === null) {
             return;
         }
 
-        $hold = Hold::query()->where($ref->columns())->where('kind', 'rule_8_3')->active()->first();
+        $key = $ref->columns() + ['resource_hash' => hash('sha256', $resource)];
+        $inserted = Hold::query()->insertOrIgnore($key + [
+            'id' => (string) \Illuminate\Support\Str::ulid(),
+            'kind' => 'rule_8_3',
+            'resource' => $resource,
+            'law_ref' => 'DPDP Rules 2025, rule 8(3)',
+            'scope' => json_encode([$resource]),
+            'until' => $until,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
-        if ($hold === null) {
-            $this->add($ref, 'rule_8_3', 'DPDP Rules 2025, rule 8(3)', $until, [$resource]);
-
-            return;
+        if ($inserted === 0) {
+            Hold::query()->where($key)->where('until', '<', $until)->update(['until' => $until, 'updated_at' => now()]);
         }
-
-        $hold->scope = array_values(array_unique([...($hold->scope ?? []), $resource]));
-        if ($hold->until === null || $hold->until->lt($until)) {
-            $hold->until = $until;
-        }
-        $hold->save();
     }
 
     /** Summary for responses: kind, law_ref, until. */

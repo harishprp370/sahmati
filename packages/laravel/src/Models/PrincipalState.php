@@ -13,4 +13,11 @@ class PrincipalState extends Model
         'last_activity_at' => 'datetime',
         'notified_inactivity_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // A changed state or hold can change ConsentLedger::has() (R-2, C-8).
+        static::saved(fn (self $m) => \Sahmati\Laravel\Consent\ConsentMemo::forgetFor($m));
+        static::deleted(fn (self $m) => \Sahmati\Laravel\Consent\ConsentMemo::forgetFor($m));
+    }
 }

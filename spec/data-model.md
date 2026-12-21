@@ -99,8 +99,10 @@ principal ref, `name`, `contact`, `added_at`, `revoked_at`.
 | `law_ref` | e.g. "PMLA s.12, 5 years" |
 | `scope` | string[]: data items or resources held |
 | `until` | timestamp \| null (null = until released) |
+| `resource` | string \| null: the one resource a `rule_8_3` hold keeps; null for other holds |
+| `resource_hash` | SHA-256 hex of `resource`; unique per principal ref |
 
-`rule_8_3` holds are created automatically: processing logs and the personal data they relate to are kept for 1 year from the date of processing.
+`rule_8_3` holds are created automatically: processing logs and the personal data they relate to are kept for 1 year from the date of processing. There is one hold per logged resource (`scope` is `[resource]`); a later log of the same resource only moves its `until` later, so each resource is kept for a year from its own last processing.
 
 ## Processing log
 principal ref, `actor` (user/system id), `action` (`read` \| `create` \| `update` \| `delete` \| `export` \| `share`), `purpose_key`, `resource`, `fields` (string[]), `at`.

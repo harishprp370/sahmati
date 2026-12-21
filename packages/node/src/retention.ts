@@ -5,7 +5,7 @@ import type { Principals } from './principals.js';
 import type { Purposes } from './purposes.js';
 import type { PrincipalStateTable } from './db/schema.js';
 import { addDays, addHours, iso, type PrincipalRef } from './support.js';
-import type { Selectable } from 'kysely';
+import { type Selectable, sql } from 'kysely';
 
 /**
  * Daily job (H-3, H-4, H-5; s.8(7)–(8), Rule 8). Run with a scheduler, once per day:
@@ -27,9 +27,10 @@ export class Retention {
   /** H-3: after a completed erasure, erase items whose holds have ended; mark anonymised when none are left. */
   async eraseReleased(): Promise<number> {
     let count = 0;
-    const pending = await this.ctx.db.selectFrom('principal_states').selectAll()
-      .where('restricted_at', 'is not', null).where('anonymised_at', 'is', null).execute();
-    for (const state of pending) {
+    const pending = pages((after) => this.ctx.db.selectFrom('principal_states').selectAll()
+      .where('restricted_at', 'is not', null).where('anonymised_at', 'is', null)
+      .where('id', '>', after).orderBy('id').limit(PAGE).execute());
+    for await (const state of pending) {
       const ref = refOf(state);
       const requests = this.ctx.db.selectFrom('data_requests').select('status')
         .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).where('type', '=', 'erasure');
@@ -64,15 +65,20 @@ export class Retention {
       const def = this.purposes.get(key);
       if (def.basis !== 'consent') continue;
       const cutoff = iso(addDays(this.ctx.clock.now(), -(def.retention_days ?? 0)));
-      // Latest record per person is a withdrawal older than the cutoff.
-      const withdrawals = await this.ctx.db.selectFrom('consents as c').selectAll('c')
+      // Latest record per person is a withdrawal older than the cutoff, not reported yet.
+      // Handled withdrawals are skipped in SQL, so they aren't rescanned every day.
+      const withdrawals = pages((after) => this.ctx.db.selectFrom('consents as c').selectAll('c')
         .where('c.purpose_key', '=', key).where('c.action', '=', 'withdraw').where('c.at', '<=', cutoff)
         .where(({ not, exists, selectFrom }) => not(exists(
           selectFrom('consents as later').select('later.id')
             .whereRef('later.principal_type', '=', 'c.principal_type').whereRef('later.principal_id', '=', 'c.principal_id')
             .where('later.purpose_key', '=', key).whereRef('later.id', '>', 'c.id'),
-        ))).execute();
-      for (const w of withdrawals) {
+        )))
+        .where(({ not, exists, selectFrom }) => not(exists(
+          selectFrom('markers').select('markers.id').where('markers.key', '=', concat(this.ctx, sql.lit('retention.due:'), sql.id('c', 'id'))),   // sql.id: an alias the prefix plugin must not touch
+        )))
+        .where('c.id', '>', after).orderBy('c.id').limit(PAGE).execute());
+      for await (const w of withdrawals) {
         if (await this.mark(`retention.due:${w.id}`)) {
           this.ctx.events.emit({ event: 'retention.due', at: iso(this.ctx.clock.now()), principal: refOf(w), purpose: key, consent_id: w.id });
           count++;
@@ -87,7 +93,7 @@ export class Retention {
     if (!this.ctx.config.retention.inactivity.enabled) return 0;
     const now = this.ctx.clock.now();
     let count = 0;
-    for (const [state, eraseAt] of await this.candidates()) {
+    for await (const [state, eraseAt] of this.candidates(addHours(now, this.noticeHours()), 'notice')) {
       if (state.notified_inactivity_at || state.restricted_at) continue;
       if (now >= addHours(eraseAt, -this.noticeHours())) {
         const won = await this.ctx.db.updateTable('principal_states').set({ notified_inactivity_at: iso(now) })
@@ -106,7 +112,7 @@ export class Retention {
     if (!this.ctx.config.retention.inactivity.enabled) return 0;
     const now = this.ctx.clock.now();
     let count = 0;
-    for (const [state, eraseAt] of await this.candidates()) {
+    for await (const [state, eraseAt] of this.candidates(now, 'erase')) {
       if (!state.notified_inactivity_at || state.restricted_at) continue;
       const earliest = addHours(new Date(state.notified_inactivity_at), this.noticeHours());
       if (now < eraseAt || now < earliest) continue;
@@ -126,16 +132,28 @@ export class Retention {
     return count;
   }
 
-  private async candidates(): Promise<[Selectable<PrincipalStateTable>, Date][]> {
+  /**
+   * People whose inactivity deadline is on or before `by`, streamed in id order.
+   * deadline = max(last_activity_at, commencement) + period, so this is a plain
+   * last_activity_at <= by - period filter in SQL.
+   */
+  private async *candidates(by: Date, stage: 'notice' | 'erase'): AsyncGenerator<[Selectable<PrincipalStateTable>, Date]> {
     const { period_days } = this.ctx.config.retention.inactivity;
     const floor = new Date(`${this.ctx.config.retention.rules_commencement}T00:00:00Z`);
-    const rows = await this.ctx.db.selectFrom('principal_states').selectAll()
-      .where('last_activity_at', 'is not', null).where('anonymised_at', 'is', null).execute();
-    return rows.map((s) => {
+    const cutoff = addDays(by, -period_days);
+    if (floor > cutoff) return;   // nobody's deadline can be before commencement + period
+    const rows = pages((after) => {
+      let q = this.ctx.db.selectFrom('principal_states').selectAll()
+        .where('last_activity_at', 'is not', null).where('last_activity_at', '<=', iso(cutoff))
+        .where('anonymised_at', 'is', null).where('restricted_at', 'is', null);
+      q = stage === 'notice' ? q.where('notified_inactivity_at', 'is', null) : q.where('notified_inactivity_at', 'is not', null);
+      return q.where('id', '>', after).orderBy('id').limit(PAGE).execute();
+    });
+    for await (const s of rows) {
       const last = new Date(s.last_activity_at!);
       const start = last < floor ? floor : last;
-      return [s, addDays(start, period_days)] as [Selectable<PrincipalStateTable>, Date];
-    });
+      yield [s, addDays(start, period_days)];
+    }
   }
 
   private noticeHours(): number {
@@ -146,6 +164,25 @@ export class Retention {
   private mark(key: string): Promise<boolean> {
     return insertOnce(this.ctx.db, 'markers', { ...stamps(this.ctx), key, at: iso(this.ctx.clock.now()) });
   }
+}
+
+const PAGE = 500;
+
+/** Keyset pagination by id: rows are fetched PAGE at a time, never the whole table. */
+async function* pages<T extends { id: string }>(fetch: (after: string) => Promise<T[]>): AsyncGenerator<T> {
+  let after = '';
+  for (;;) {
+    const rows = await fetch(after);
+    yield* rows;
+    if (rows.length < PAGE) return;
+    after = rows[rows.length - 1]!.id;
+  }
+}
+
+/** String concatenation in the database's own syntax. */
+function concat(ctx: Context, ...parts: unknown[]) {
+  const mysql = /mysql/i.test(ctx.db.getExecutor().adapter.constructor.name);
+  return mysql ? sql<string>`concat(${sql.join(parts)})` : sql<string>`(${sql.join(parts, sql` || `)})`;
 }
 
 function refOf(row: { principal_type: string; principal_id: string }): PrincipalRef {

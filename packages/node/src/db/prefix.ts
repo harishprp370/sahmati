@@ -3,6 +3,12 @@ import {
   type RootOperationNode, type UnknownRow, OperationNodeTransformer, type TableNode, IdentifierNode,
 } from 'kysely';
 
+/** Sahmati's own tables (keys of SahmatiDatabase). Anything else, such as an alias, is left alone. */
+const TABLES = new Set([
+  'purposes', 'notices', 'consents', 'principal_states', 'guardians', 'nominees', 'data_requests', 'holds',
+  'processing_logs', 'sharing_logs', 'breaches', 'breach_notifications', 'notice_deliveries', 'markers', 'erasures',
+]);
+
 class PrefixTransformer extends OperationNodeTransformer {
   constructor(private readonly prefix: string) {
     super();
@@ -10,7 +16,7 @@ class PrefixTransformer extends OperationNodeTransformer {
   protected override transformTable(node: TableNode): TableNode {
     const t = super.transformTable(node);
     const name = t.table.identifier.name;
-    if (name.startsWith(this.prefix)) return t;
+    if (!TABLES.has(name)) return t;   // already prefixed, or an alias ("consents as c" -> c.id)
     return { ...t, table: { ...t.table, identifier: IdentifierNode.create(this.prefix + name) } };
   }
 }

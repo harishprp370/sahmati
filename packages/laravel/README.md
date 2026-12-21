@@ -29,7 +29,7 @@ Requires PHP 8.2+ and Laravel 11, 12 or 13. Laravel 11 no longer receives securi
 
 ```bash
 composer require sahmati/laravel
-php artisan sahmati:install      # publishes config/sahmati.php and the migration
+php artisan sahmati:install      # publishes config/sahmati.php and the migrations
 php artisan migrate
 php artisan sahmati:validate     # checks your config against the spec
 ```
@@ -402,7 +402,6 @@ Schedule::command('sahmati:retention')->daily()->withoutOverlapping()->onOneServ
 ## Known limitations (0.x)
 
 - **Multi-tenancy** isn't available yet. The setting was removed until every query is scoped.
-- **Rule 8(3) hold** is one hold per person covering all logged resources, with the latest end date. It can keep old data longer than a year if the person stays active.
 - **Inactivity erasure** erases everything not held; per-purpose exemptions aren't applied yet.
 - **Children** are only treated as children after `markChild()`. Sahmati doesn't read dates of birth.
 - **Consent records** (with IP and user agent) are kept indefinitely; `consent.record_retention_years` isn't enforced yet.

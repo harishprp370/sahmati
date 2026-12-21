@@ -2,6 +2,20 @@
 
 All notable changes to `sahmati/laravel`. This project follows [Semantic Versioning](https://semver.org); before 1.0, minor versions may include breaking changes.
 
+## [Unreleased]
+
+### Upgrading from 0.1.0
+Run `php artisan sahmati:install` (or `vendor:publish --tag=sahmati-migrations`) and `php artisan migrate`. The new migration `update_sahmati_tables_0_2` only adds columns and indexes, and splits existing Rule 8(3) holds into one row per resource.
+
+### Changed (review, phase 3: scale)
+- Rule 8(3) log holds are one row per resource (`holds.resource`, `holds.resource_hash`, unique per person), so each resource is kept only as long as its own logs need, and concurrent logs no longer lose updates.
+- The retention job filters inactive people by cut-off date in SQL and streams every scan in chunks (`lazyById`), instead of loading whole tables. Withdrawals already reported or granted again are skipped in SQL, so they aren't rescanned every day.
+- `processors()->retryFailed()` and model export/erasure (`personalData()->model()`) stream rows instead of loading them all.
+- `notices()->current()` finds the notice in SQL and is memoised per request.
+- `consents()->has()` reads the person's state once per request and memoises answers per request; the memo is cleared for a person on any consent, state or hold write.
+- New indexes: `consents (principal_type, principal_id, purpose_key, at)` and `data_requests (status, due_at)`.
+- A scale test (`pest --group=slow`, run in CI) checks the retention run and `has()` stay bounded with 100,000 people.
+
 ## [0.1.0] - 2026-12-21
 
 First public release. Implements spec v0.1 (`spec/` in the repository) and passes all 17 conformance cases.

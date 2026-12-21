@@ -118,6 +118,10 @@ class ConsentLedger
         if (! $this->purposes->exists($purpose)) {
             return false;   // unknown purpose: deny rather than error
         }
+        $memo = app(ConsentMemo::class);
+        if (($memoised = $memo->get($ref, $purpose)) !== null) {
+            return $memoised;
+        }
         $definition = $this->purposes->get($purpose);
         $cacheKey = "sahmati:has:{$ref->type}:{$ref->id}:{$purpose}";
 
@@ -134,6 +138,7 @@ class ConsentLedger
         if ($this->config->get('sahmati.consent.on_failure') === 'cache') {
             $this->cache->put($cacheKey, $result, (int) $this->config->get('sahmati.consent.cache_ttl_seconds', 60));
         }
+        $memo->put($ref, $purpose, $result);   // failures above are not memoised
 
         return $result;
     }
@@ -150,7 +155,7 @@ class ConsentLedger
 
     private function evaluate(PrincipalRef $ref, string $purpose, array $definition): bool
     {
-        $state = $this->principals->state($ref);
+        $state = app(ConsentMemo::class)->state($ref, fn () => $this->principals->state($ref));
 
         if ($state?->restricted_at !== null && ! $this->holds->coversPurpose($ref, $purpose)) {
             return false;   // R-2: only purposes kept under a hold continue

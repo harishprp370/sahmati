@@ -114,13 +114,14 @@ class ProcessorNotifier
     /** Send again everything that failed. */
     public function retryFailed(): int
     {
-        $failed = ProcessorNotification::query()->where('status', 'failed')->get();
-        foreach ($failed as $n) {
+        $count = 0;
+        foreach (ProcessorNotification::query()->where('status', 'failed')->lazyById(500) as $n) {
             $n->update(['status' => 'pending']);
             dispatch(new SendProcessorNotification($n->id));
+            $count++;
         }
 
-        return $failed->count();
+        return $count;
     }
 
     /** "sha256=<hex>" over "<timestamp>.<body>"; processors should reject old timestamps. */

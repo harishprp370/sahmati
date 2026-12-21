@@ -24,6 +24,7 @@ class SahmatiServiceProvider extends PackageServiceProvider
             ->hasViews('sahmati')
             ->hasMigrations([
                 'create_sahmati_tables',
+                'update_sahmati_tables_0_2',
             ])
             ->hasCommands([
                 InstallCommand::class,
@@ -44,6 +45,8 @@ class SahmatiServiceProvider extends PackageServiceProvider
         $this->app->singleton(NoticeManager::class);
         $this->app->singleton(PrincipalManager::class);
         $this->app->singleton(ConsentLedger::class);
+        $this->app->scoped(\Sahmati\Laravel\Consent\ConsentMemo::class);
+        $this->app->scoped(\Sahmati\Laravel\Notices\NoticeMemo::class);
         $this->app->singleton(\Sahmati\Laravel\Holds\HoldManager::class);
         $this->app->singleton(\Sahmati\Laravel\Logs\ProcessingLogger::class);
         $this->app->singleton(\Sahmati\Laravel\PersonalData\PersonalDataRegistry::class);
