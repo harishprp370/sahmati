@@ -1,0 +1,88 @@
+import type { Generated } from 'kysely';
+
+// Timestamps are ISO 8601 UTC strings; JSON is stored as text; booleans as 0/1.
+// That keeps behaviour identical on Postgres, MySQL, SQLite and SQL Server.
+
+interface Base {
+  id: string;
+  created_at: string;
+  updated_at: string;
+}
+interface Principal {
+  principal_type: string;
+  principal_id: string;
+}
+
+export interface PurposeTable extends Base {
+  key: string; name: string; basis: string; legitimate_use: string | null; data_items: string;
+  description: string | null; retention_days: number | null; child_blocked: number; child_exemption: string | null; active: number;
+}
+export interface NoticeTable extends Base {
+  purpose_keys: string; version: number; locale: string; body: string; data_items: string;
+  withdraw_url: string; rights_url: string; complaint_info: string; contact: string; published_at: string | null;
+}
+export interface ConsentTable extends Base, Principal {
+  purpose_key: string; notice_id: string | null; action: string; actor: string; actor_ref: string | null;
+  source: string | null; ip: string | null; user_agent: string | null; at: string;
+}
+export interface PrincipalStateTable extends Base, Principal {
+  is_child: number; restricted_at: string | null; anonymised_at: string | null;
+  last_activity_at: string | null; notified_inactivity_at: string | null;
+}
+export interface GuardianTable extends Base, Principal {
+  guardian_type: string; guardian_id: string; kind: string; verification_method: string;
+  verification_ref: string | null; verified_at: string | null;
+}
+export interface NomineeTable extends Base, Principal {
+  name: string; contact: string; added_at: string; revoked_at: string | null;
+}
+export interface DataRequestTable extends Base, Principal {
+  type: string; status: string; actor: string; identity_method: string; details: string | null; due_at: string;
+  rejected_reason: string | null; rejected_note: string | null; response: string | null;
+  overdue_notified_at: string | null; completed_at: string | null;
+}
+export interface HoldTable extends Base, Principal {
+  kind: string; law_ref: string | null; scope: string | null; until: string | null;
+}
+export interface ProcessingLogTable extends Base, Principal {
+  actor: string | null; action: string; purpose_key: string | null; resource: string | null; fields: string | null; at: string;
+}
+export interface SharingLogTable extends Base, Principal {
+  recipient_id: string; recipient_kind: string; data_items: string; purpose_key: string | null; at: string;
+}
+export interface BreachTable extends Base {
+  aware_at: string; occurred_at: string | null; kind: string; description: string; location: string | null;
+  likely_impact: string | null; data_items: string | null; affected_count: number | null; initial_notice_at: string | null;
+  report_due_at: string; extension_until: string | null; reported_at: string | null; cause: string | null;
+  mitigation: string | null; remediation: string | null; findings: string | null; status: string;
+  due_soon_notified_at: string | null; overdue_notified_at: string | null;
+}
+export interface BreachNotificationTable extends Base, Principal {
+  breach_id: string; channel: string; content: string; sent_at: string;
+}
+export interface NoticeDeliveryTable extends Base, Principal {
+  notice_id: string; channel: string; sent_at: string; acknowledged_at: string | null;
+}
+export interface MarkerTable extends Base {
+  key: string; at: string;
+}
+
+export interface SahmatiDatabase {
+  purposes: PurposeTable;
+  notices: NoticeTable;
+  consents: ConsentTable;
+  principal_states: PrincipalStateTable;
+  guardians: GuardianTable;
+  nominees: NomineeTable;
+  data_requests: DataRequestTable;
+  holds: HoldTable;
+  processing_logs: ProcessingLogTable;
+  sharing_logs: SharingLogTable;
+  breaches: BreachTable;
+  breach_notifications: BreachNotificationTable;
+  notice_deliveries: NoticeDeliveryTable;
+  markers: MarkerTable;
+}
+
+// Unused import guard for Generated (kept for future auto columns).
+export type _Generated = Generated<number>;

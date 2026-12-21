@@ -1,0 +1,184 @@
+import { type CreateTableBuilder, type Kysely, sql } from 'kysely';
+import type { SahmatiDatabase } from './schema.js';
+
+type Builder = CreateTableBuilder<string, never>;
+const TS = 'varchar(30)';
+
+function base(t: Builder): Builder {
+  return t
+    .addColumn('id', 'varchar(26)', (c) => c.primaryKey())
+    .addColumn('created_at', TS, (c) => c.notNull())
+    .addColumn('updated_at', TS, (c) => c.notNull());
+}
+function principal(t: Builder): Builder {
+  return t.addColumn('principal_type', 'varchar(191)', (c) => c.notNull()).addColumn('principal_id', 'varchar(191)', (c) => c.notNull());
+}
+
+/**
+ * Creates Sahmati's tables if they don't exist. Safe to run on every deploy.
+ * Prefer running it from your own migration tool: `await sahmati.migrate()`.
+ */
+export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Promise<void> {
+  const any = db as unknown as Kysely<any>;
+  const table = (name: string) => any.schema.createTable(name).ifNotExists() as unknown as Builder;
+  const index = (name: string, tableName: string, cols: string[], unique = false) => {
+    let b = any.schema.createIndex(`${prefix}${name}`).ifNotExists().on(tableName).columns(cols);
+    if (unique) b = b.unique();
+    return b.execute();
+  };
+  const text = 'text';
+
+  await base(table('purposes'))
+    .addColumn('key', 'varchar(191)', (c) => c.notNull().unique())
+    .addColumn('name', 'varchar(255)', (c) => c.notNull())
+    .addColumn('basis', 'varchar(32)', (c) => c.notNull())
+    .addColumn('legitimate_use', 'varchar(64)')
+    .addColumn('data_items', text, (c) => c.notNull())
+    .addColumn('description', text)
+    .addColumn('retention_days', 'integer')
+    .addColumn('child_blocked', 'integer', (c) => c.notNull().defaultTo(0))
+    .addColumn('child_exemption', 'varchar(255)')
+    .addColumn('active', 'integer', (c) => c.notNull().defaultTo(1))
+    .execute();
+
+  await base(table('notices'))
+    .addColumn('purpose_keys', text, (c) => c.notNull())
+    .addColumn('version', 'integer', (c) => c.notNull())
+    .addColumn('locale', 'varchar(16)', (c) => c.notNull())
+    .addColumn('body', text, (c) => c.notNull())
+    .addColumn('data_items', text, (c) => c.notNull())
+    .addColumn('withdraw_url', 'varchar(1024)', (c) => c.notNull())
+    .addColumn('rights_url', 'varchar(1024)', (c) => c.notNull())
+    .addColumn('complaint_info', text, (c) => c.notNull())
+    .addColumn('contact', text, (c) => c.notNull())
+    .addColumn('published_at', TS)
+    .execute();
+  await index('notices_locale', 'notices', ['locale', 'published_at']);
+
+  await principal(base(table('consents')))
+    .addColumn('purpose_key', 'varchar(191)', (c) => c.notNull())
+    .addColumn('notice_id', 'varchar(26)')
+    .addColumn('action', 'varchar(16)', (c) => c.notNull())
+    .addColumn('actor', 'varchar(16)', (c) => c.notNull())
+    .addColumn('actor_ref', 'varchar(191)')
+    .addColumn('source', 'varchar(32)')
+    .addColumn('ip', 'varchar(64)')
+    .addColumn('user_agent', 'varchar(255)')
+    .addColumn('at', TS, (c) => c.notNull())
+    .execute();
+  await index('consents_lookup', 'consents', ['principal_type', 'principal_id', 'purpose_key', 'id']);
+
+  await principal(base(table('principal_states')))
+    .addColumn('is_child', 'integer', (c) => c.notNull().defaultTo(0))
+    .addColumn('restricted_at', TS)
+    .addColumn('anonymised_at', TS)
+    .addColumn('last_activity_at', TS)
+    .addColumn('notified_inactivity_at', TS)
+    .execute();
+  await index('principal_states_ref', 'principal_states', ['principal_type', 'principal_id'], true);
+
+  await principal(base(table('guardians')))
+    .addColumn('guardian_type', 'varchar(191)', (c) => c.notNull())
+    .addColumn('guardian_id', 'varchar(191)', (c) => c.notNull())
+    .addColumn('kind', 'varchar(32)', (c) => c.notNull())
+    .addColumn('verification_method', 'varchar(32)', (c) => c.notNull())
+    .addColumn('verification_ref', 'varchar(255)')
+    .addColumn('verified_at', TS)
+    .execute();
+  await index('guardians_ref', 'guardians', ['principal_type', 'principal_id']);
+
+  await principal(base(table('nominees')))
+    .addColumn('name', 'varchar(255)', (c) => c.notNull())
+    .addColumn('contact', 'varchar(255)', (c) => c.notNull())
+    .addColumn('added_at', TS, (c) => c.notNull())
+    .addColumn('revoked_at', TS)
+    .execute();
+
+  await principal(base(table('data_requests')))
+    .addColumn('type', 'varchar(32)', (c) => c.notNull())
+    .addColumn('status', 'varchar(32)', (c) => c.notNull())
+    .addColumn('actor', 'varchar(16)', (c) => c.notNull())
+    .addColumn('identity_method', 'varchar(64)', (c) => c.notNull())
+    .addColumn('details', text)
+    .addColumn('due_at', TS, (c) => c.notNull())
+    .addColumn('rejected_reason', 'varchar(32)')
+    .addColumn('rejected_note', text)
+    .addColumn('response', text)
+    .addColumn('overdue_notified_at', TS)
+    .addColumn('completed_at', TS)
+    .execute();
+  await index('data_requests_ref', 'data_requests', ['principal_type', 'principal_id']);
+  await index('data_requests_due', 'data_requests', ['status', 'due_at']);
+
+  await principal(base(table('holds')))
+    .addColumn('kind', 'varchar(32)', (c) => c.notNull())
+    .addColumn('law_ref', 'varchar(255)')
+    .addColumn('scope', text)
+    .addColumn('until', TS)
+    .execute();
+  await index('holds_ref', 'holds', ['principal_type', 'principal_id']);
+
+  await principal(base(table('processing_logs')))
+    .addColumn('actor', 'varchar(191)')
+    .addColumn('action', 'varchar(16)', (c) => c.notNull())
+    .addColumn('purpose_key', 'varchar(191)')
+    .addColumn('resource', 'varchar(512)')
+    .addColumn('fields', text)
+    .addColumn('at', TS, (c) => c.notNull())
+    .execute();
+  await index('processing_logs_ref', 'processing_logs', ['principal_type', 'principal_id', 'at']);
+
+  await principal(base(table('sharing_logs')))
+    .addColumn('recipient_id', 'varchar(191)', (c) => c.notNull())
+    .addColumn('recipient_kind', 'varchar(16)', (c) => c.notNull())
+    .addColumn('data_items', text, (c) => c.notNull())
+    .addColumn('purpose_key', 'varchar(191)')
+    .addColumn('at', TS, (c) => c.notNull())
+    .execute();
+  await index('sharing_logs_ref', 'sharing_logs', ['principal_type', 'principal_id']);
+
+  await base(table('breaches'))
+    .addColumn('aware_at', TS, (c) => c.notNull())
+    .addColumn('occurred_at', TS)
+    .addColumn('kind', 'varchar(32)', (c) => c.notNull())
+    .addColumn('description', text, (c) => c.notNull())
+    .addColumn('location', text)
+    .addColumn('likely_impact', text)
+    .addColumn('data_items', text)
+    .addColumn('affected_count', 'integer')
+    .addColumn('initial_notice_at', TS)
+    .addColumn('report_due_at', TS, (c) => c.notNull())
+    .addColumn('extension_until', TS)
+    .addColumn('reported_at', TS)
+    .addColumn('cause', text)
+    .addColumn('mitigation', text)
+    .addColumn('remediation', text)
+    .addColumn('findings', text)
+    .addColumn('status', 'varchar(16)', (c) => c.notNull())
+    .addColumn('due_soon_notified_at', TS)
+    .addColumn('overdue_notified_at', TS)
+    .execute();
+
+  await principal(base(table('breach_notifications')))
+    .addColumn('breach_id', 'varchar(26)', (c) => c.notNull())
+    .addColumn('channel', 'varchar(16)', (c) => c.notNull())
+    .addColumn('content', text, (c) => c.notNull())
+    .addColumn('sent_at', TS, (c) => c.notNull())
+    .execute();
+  await index('breach_notifications_breach', 'breach_notifications', ['breach_id']);
+
+  await principal(base(table('notice_deliveries')))
+    .addColumn('notice_id', 'varchar(26)', (c) => c.notNull())
+    .addColumn('channel', 'varchar(32)', (c) => c.notNull())
+    .addColumn('sent_at', TS, (c) => c.notNull())
+    .addColumn('acknowledged_at', TS)
+    .execute();
+  await index('notice_deliveries_once', 'notice_deliveries', ['notice_id', 'principal_type', 'principal_id'], true);
+
+  await base(table('markers'))
+    .addColumn('key', 'varchar(191)', (c) => c.notNull().unique())
+    .addColumn('at', TS, (c) => c.notNull())
+    .execute();
+
+  void sql; // reserved for dialect-specific tweaks
+}

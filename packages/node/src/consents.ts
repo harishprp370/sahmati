@@ -1,0 +1,174 @@
+import { type Context, type Db, stamps } from './context.js';
+import { ErrorCode, SahmatiError } from './errors.js';
+import type { Holds } from './holds.js';
+import type { Notices } from './notices.js';
+import type { Principals } from './principals.js';
+import type { Purposes } from './purposes.js';
+import { type Consent, consent as toConsent } from './records.js';
+import { iso, type PrincipalLike, type PrincipalRef, principalColumns, principalRef } from './support.js';
+
+export type ConsentState = 'granted' | 'denied' | 'withdrawn' | 'none';
+
+export interface ConsentOptions {
+  actor?: 'self' | 'guardian' | 'nominee';
+  actor_ref?: string | null;
+  notice_id?: string | null;
+  source?: string | null;
+  ip?: string | null;
+  user_agent?: string | null;
+}
+
+/** Append-only consent ledger (s.6; C-1 … C-9). */
+export class Consents {
+  private cache = new Map<string, { value: boolean; expires: number }>();
+  private locks = new Map<string, Promise<unknown>>();
+
+  constructor(
+    private ctx: Context,
+    private purposes: Purposes,
+    private notices: Notices,
+    private principals: Principals,
+    private holds: Holds,
+  ) {}
+
+  /** Record consent, linked to the notice shown (C-1, C-2, C-6, C-7, C-8). */
+  async grant(p: PrincipalLike, purpose: string, options: ConsentOptions = {}): Promise<Consent> {
+    const ref = principalRef(p);
+    this.assertConsentBased(purpose);
+
+    if (await this.principals.isChild(ref)) {
+      if (this.purposes.blockedForChildren(purpose)) {
+        throw new SahmatiError(ErrorCode.CHILD_BLOCKED_PURPOSE,
+          `Purpose '${purpose}' (tracking, monitoring or targeted ads) is not allowed for children (s.9(3)).`);
+      }
+      const exempt = Boolean(this.purposes.get(purpose).child_exemption);
+      const guardianOk = (options.actor ?? 'self') === 'guardian'
+        && (await this.principals.verifiedGuardian(ref, options.actor_ref)) !== null;
+      if (!exempt && !guardianOk) {
+        throw new SahmatiError(ErrorCode.CHILD_NEEDS_GUARDIAN,
+          'Consent for a child must come from a verified parent or guardian (s.9(1), Rule 10).');
+      }
+    }
+
+    const record = await this.append(ref, purpose, 'grant', options);
+    this.emit('consent.granted', ref, { purpose, notice_id: record.notice_id, actor: record.actor, record_id: record.id });
+    return record;
+  }
+
+  /** Record that consent was refused. */
+  async deny(p: PrincipalLike, purpose: string, options: ConsentOptions = {}): Promise<Consent> {
+    const ref = principalRef(p);
+    this.assertConsentBased(purpose);
+    const record = await this.append(ref, purpose, 'deny', options);
+    this.emit('consent.denied', ref, { purpose, notice_id: record.notice_id, record_id: record.id });
+    return record;
+  }
+
+  /** Withdraw (C-5, C-9). Returns null when nothing was granted. Serialised per person and purpose. */
+  async withdraw(p: PrincipalLike, purpose: string, options: ConsentOptions = {}): Promise<Consent | null> {
+    const ref = principalRef(p);
+    return this.serialise(`${ref.type}|${ref.id}|${purpose}`, async () => {
+      const latest = await this.latest(ref, purpose);
+      if (latest?.action !== 'grant') return null;
+      const record = await this.append(ref, purpose, 'withdraw', { ...options, notice_id: latest.notice_id });
+      this.emit('consent.withdrawn', ref, { purpose, processors: this.purposes.processorsFor(purpose), record_id: record.id });
+      return record;
+    });
+  }
+
+  /** granted | denied | withdrawn | none (C-3). */
+  async state(p: PrincipalLike, purpose: string, db: Db = this.ctx.db): Promise<ConsentState> {
+    const action = (await this.latest(principalRef(p), purpose, db))?.action;
+    return action === 'grant' ? 'granted' : action === 'deny' ? 'denied' : action === 'withdraw' ? 'withdrawn' : 'none';
+  }
+
+  /** May this purpose be used for this person now? (C-4, C-8, R-2, G-3). Unknown purposes: false. */
+  async has(p: PrincipalLike, purpose: string): Promise<boolean> {
+    const ref = principalRef(p);
+    if (!this.purposes.exists(purpose)) return false;
+    const key = `${ref.type}|${ref.id}|${purpose}`;
+    const mode = this.ctx.config.consent.on_failure;
+    try {
+      const value = await this.evaluate(ref, purpose);
+      if (mode === 'cache') this.cache.set(key, { value, expires: Date.now() + this.ctx.config.consent.cache_ttl_seconds * 1000 });
+      return value;
+    } catch {
+      if (mode === 'open') return true;
+      if (mode === 'cache') {
+        const hit = this.cache.get(key);
+        return Boolean(hit && hit.expires > Date.now() && hit.value);
+      }
+      return false; // closed (default)
+    }
+  }
+
+  /** Every record for one person, oldest first (s.6(10) proof). */
+  async history(p: PrincipalLike, purpose?: string, db: Db = this.ctx.db): Promise<Consent[]> {
+    const ref = principalRef(p);
+    let q = db.selectFrom('consents').selectAll().where('principal_type', '=', ref.type).where('principal_id', '=', ref.id);
+    if (purpose) q = q.where('purpose_key', '=', purpose);
+    return (await q.orderBy('at').orderBy('id').execute()).map(toConsent);
+  }
+
+  private async evaluate(ref: PrincipalRef, purpose: string): Promise<boolean> {
+    const state = await this.principals.state(ref);
+    if (state?.restricted_at && !(await this.holds.coversPurpose(ref, purpose))) return false; // R-2
+    if (state?.is_child && this.purposes.blockedForChildren(purpose)) return false; // C-8
+    if (this.purposes.get(purpose).basis === 'legitimate_use') return true; // C-4
+    return (await this.latest(ref, purpose))?.action === 'grant';
+  }
+
+  private async latest(ref: PrincipalRef, purpose: string, db: Db = this.ctx.db): Promise<Consent | null> {
+    const row = await db.selectFrom('consents').selectAll()
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).where('purpose_key', '=', purpose)
+      .orderBy('at', 'desc').orderBy('id', 'desc').limit(1).executeTakeFirst();
+    return row ? toConsent(row) : null;
+  }
+
+  private assertConsentBased(purpose: string): void {
+    if (!this.purposes.isConsentBased(purpose)) {
+      throw new SahmatiError(ErrorCode.NOT_CONSENT_BASED,
+        `Purpose '${purpose}' uses a legitimate use (s.7), so there is no consent to record (C-6).`);
+    }
+  }
+
+  private async append(ref: PrincipalRef, purpose: string, action: 'grant' | 'deny' | 'withdraw', options: ConsentOptions): Promise<Consent> {
+    let noticeId = options.notice_id ?? null;
+    if (action === 'grant') {
+      const notice = noticeId ? await this.notices.find(noticeId) : await this.notices.current(purpose);
+      if (!notice || !notice.purpose_keys.includes(purpose)) {
+        throw new SahmatiError(ErrorCode.NO_PUBLISHED_NOTICE,
+          `No published notice covers '${purpose}'. Publish one before asking for consent (C-2).`);
+      }
+      noticeId = notice.id;
+    } else if (!noticeId) {
+      noticeId = (await this.notices.current(purpose))?.id ?? null;
+    }
+
+    const s = stamps(this.ctx);
+    const row = {
+      ...s, ...principalColumns(ref), purpose_key: purpose, notice_id: noticeId, action,
+      actor: options.actor ?? 'self', actor_ref: options.actor_ref ?? null, source: options.source ?? null,
+      ip: options.ip ?? null, user_agent: options.user_agent ? options.user_agent.slice(0, 255) : null, at: s.created_at,
+    };
+    await this.ctx.db.insertInto('consents').values(row).execute();
+    this.cache.delete(`${ref.type}|${ref.id}|${purpose}`);
+    return toConsent(row);
+  }
+
+  private emit(event: 'consent.granted' | 'consent.denied' | 'consent.withdrawn', principal: PrincipalRef, extra: Record<string, unknown>) {
+    this.ctx.events.emit({ event, at: iso(this.ctx.clock.now()), principal, ...extra });
+  }
+
+  /** In-process lock so a double click can't withdraw twice. */
+  private async serialise<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(key) ?? Promise.resolve();
+    const run = prev.catch(() => undefined).then(fn);
+    this.locks.set(key, run);
+    try {
+      return await run;
+    } finally {
+      if (this.locks.get(key) === run) this.locks.delete(key);
+    }
+  }
+}

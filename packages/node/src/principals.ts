@@ -1,0 +1,89 @@
+import { type Context, type Db, stamps } from './context.js';
+import { type Guardian, guardian as toGuardian, type PrincipalState, principalState } from './records.js';
+import { iso, type PrincipalLike, principalColumns, principalRef } from './support.js';
+
+export const GUARDIAN_KINDS = ['parent', 'disability_guardian'] as const;
+export const VERIFICATION_METHODS = ['existing_record', 'self_declared', 'virtual_token', 'digilocker', 'court_order', 'designated_authority', 'local_committee'] as const;
+
+export interface StateUpdate {
+  is_child?: boolean;
+  restricted_at?: Date | string | null;
+  anonymised_at?: Date | string | null;
+  last_activity_at?: Date | string | null;
+  notified_inactivity_at?: Date | string | null;
+}
+
+const toCol = (v: Date | string | null | undefined) => (v instanceof Date ? iso(v) : v === undefined ? undefined : v === null ? null : iso(new Date(v)));
+
+/** Per-person state: child flag, restriction, activity (spec: Principal state). */
+export class Principals {
+  constructor(private ctx: Context) {}
+
+  async state(p: PrincipalLike, db: Db = this.ctx.db): Promise<PrincipalState | null> {
+    const ref = principalRef(p);
+    const row = await db.selectFrom('principal_states').selectAll()
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).executeTakeFirst();
+    return row ? principalState(row) : null;
+  }
+
+  /** Create or update state fields. Only these fields can be set. */
+  async set(p: PrincipalLike, update: StateUpdate, db: Db = this.ctx.db): Promise<PrincipalState> {
+    const ref = principalRef(p);
+    const values: Record<string, unknown> = { updated_at: iso(this.ctx.clock.now()) };
+    if (update.is_child !== undefined) values.is_child = update.is_child ? 1 : 0;
+    for (const k of ['restricted_at', 'anonymised_at', 'last_activity_at', 'notified_inactivity_at'] as const) {
+      if (k in update) values[k] = toCol(update[k]) ?? null;
+    }
+    const existing = await this.state(ref, db);
+    if (existing) {
+      await db.updateTable('principal_states').set(values).where('id', '=', existing.id).execute();
+    } else {
+      await db.insertInto('principal_states').values({
+        ...stamps(this.ctx), ...principalColumns(ref), is_child: 0, restricted_at: null, anonymised_at: null,
+        last_activity_at: null, notified_inactivity_at: null, ...values,
+      }).execute();
+    }
+    return (await this.state(ref, db))!;
+  }
+
+  markChild(p: PrincipalLike, isChild = true) {
+    return this.set(p, { is_child: isChild });
+  }
+
+  async isChild(p: PrincipalLike, db?: Db): Promise<boolean> {
+    return Boolean((await this.state(p, db))?.is_child);
+  }
+
+  async isRestricted(p: PrincipalLike, db?: Db): Promise<boolean> {
+    return Boolean((await this.state(p, db))?.restricted_at);
+  }
+
+  /** The person came back (s.8(11)); resets the inactivity clock. Call on login or use. */
+  touch(p: PrincipalLike) {
+    return this.set(p, { last_activity_at: this.ctx.clock.now(), notified_inactivity_at: null });
+  }
+
+  /** Record a parent or lawful guardian (s.9, Rules 10–11). The app verifies; Sahmati records how. */
+  async addGuardian(p: PrincipalLike, guardianOf: PrincipalLike, kind: (typeof GUARDIAN_KINDS)[number], method: (typeof VERIFICATION_METHODS)[number],
+    verified: boolean | Date = false, verificationRef: string | null = null): Promise<Guardian> {
+    if (!GUARDIAN_KINDS.includes(kind)) throw new TypeError(`Unknown guardian kind '${kind}'.`);
+    if (!VERIFICATION_METHODS.includes(method)) throw new TypeError(`Unknown verification method '${method}'.`);
+    const g = principalRef(guardianOf);
+    const row = {
+      ...stamps(this.ctx), ...principalColumns(principalRef(p)), guardian_type: g.type, guardian_id: g.id, kind,
+      verification_method: method, verification_ref: verificationRef,
+      verified_at: verified === true ? iso(this.ctx.clock.now()) : verified instanceof Date ? iso(verified) : null,
+    };
+    await this.ctx.db.insertInto('guardians').values(row).execute();
+    return toGuardian(row);
+  }
+
+  async verifiedGuardian(p: PrincipalLike, guardianId: string | null | undefined, db: Db = this.ctx.db): Promise<Guardian | null> {
+    if (!guardianId) return null;
+    const ref = principalRef(p);
+    const row = await db.selectFrom('guardians').selectAll()
+      .where('id', '=', guardianId).where('principal_type', '=', ref.type).where('principal_id', '=', ref.id)
+      .where('verified_at', 'is not', null).executeTakeFirst();
+    return row ? toGuardian(row) : null;
+  }
+}

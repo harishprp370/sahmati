@@ -1,0 +1,265 @@
+import { type Context, type Db, stamps } from './context.js';
+import type { Consents } from './consents.js';
+import type { Cipher } from './crypto.js';
+import { ErrorCode, SahmatiError } from './errors.js';
+import type { Holds } from './holds.js';
+import type { Logs } from './logs.js';
+import type { PersonalData } from './personal-data.js';
+import type { Principals } from './principals.js';
+import type { Purposes } from './purposes.js';
+import { type DataRequest, dataRequest } from './records.js';
+import type { SahmatiEvent } from './events.js';
+import { addDays, iso, json, type PrincipalLike, type PrincipalRef, parseJson, principalColumns, principalRef } from './support.js';
+
+export const REQUEST_TYPES = ['access', 'correction', 'completion', 'update', 'erasure', 'grievance', 'nomination'] as const;
+export type RequestType = (typeof REQUEST_TYPES)[number];
+export const REJECT_REASONS = ['unverifiable', 'frivolous', 'legal_retention', 'not_a_principal', 'other'] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+const CLOSED = ['completed', 'rejected'];
+
+/** Rights requests (ss.11–14, Rules 9 and 14; R-1 … R-8). */
+export class Requests {
+  private running = new Map<string, Promise<unknown>>();
+
+  constructor(
+    private ctx: Context,
+    private principals: Principals,
+    private personalData: PersonalData,
+    private holds: Holds,
+    private logs: Logs,
+    private consents: Consents,
+    private purposes: Purposes,
+    private cipher: Cipher | null,
+  ) {}
+
+  /** Open a request. The app verifies identity first and says how (`identityMethod`). */
+  async open(p: PrincipalLike, type: RequestType, identityMethod: string, details: Record<string, unknown> = {},
+    actor: 'self' | 'guardian' | 'nominee' = 'self'): Promise<DataRequest> {
+    if (!REQUEST_TYPES.includes(type)) throw new TypeError(`Unknown request type '${type}'.`);
+    const ref = principalRef(p);
+    const s = stamps(this.ctx);
+    const row = {
+      ...s, ...principalColumns(ref), type, status: 'open', actor, identity_method: identityMethod,
+      details: Object.keys(details).length ? json(details) : null,
+      due_at: iso(addDays(this.ctx.clock.now(), this.ctx.config.requests.response_days)), // R-1
+      rejected_reason: null, rejected_note: null, response: null, overdue_notified_at: null, completed_at: null,
+    };
+    await this.ctx.db.insertInto('data_requests').values(row).execute();
+    const request = this.toRecord(row);
+
+    this.emit({ event: 'request.opened', at: s.created_at, principal: ref, request_id: request.id, type, due_at: request.due_at });
+    if (type === 'erasure') {
+      await this.principals.set(ref, { restricted_at: this.ctx.clock.now() }); // R-2
+      this.emit({ event: 'principal.restricted', at: s.created_at, principal: ref, request_id: request.id });
+    }
+    return request;
+  }
+
+  /** Mark as being worked on. */
+  async start(id: string): Promise<DataRequest> {
+    await this.ctx.db.updateTable('data_requests').set({ status: 'in_progress', updated_at: iso(this.ctx.clock.now()) })
+      .where('id', '=', id).where('status', 'not in', CLOSED).execute();
+    return this.find(id);
+  }
+
+  /**
+   * Complete (R-3, R-4, R-5, R-8). Access and erasure are carried out here; for the other types
+   * the app makes the change first, then calls this. Your erase handlers run outside the
+   * transaction; if one throws, the request stays open.
+   */
+  async complete(id: string, response: Record<string, unknown> = {}): Promise<DataRequest> {
+    return this.once(id, async () => {
+      const request = await this.openRequest(id);
+      const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
+      const pending: SahmatiEvent[] = [];
+      const out: Record<string, unknown> = { ...response };
+      let holds: ReturnType<Holds['describe']> = [];
+
+      if (request.type === 'access') {
+        out.export = await this.export(ref);
+      } else if (request.type === 'erasure') {
+        const erased = await this.personalData.erase(ref);
+        holds = this.holds.describe(await this.holds.active(ref));
+        out.erased = erased;
+        pending.push({ event: 'principal.erased', at: iso(this.ctx.clock.now()), principal: ref, items: erased, processors: this.allProcessors() });
+      } else if (request.type === 'nomination') {
+        const d = request.details ?? {};
+        if (!d.name || !d.contact) throw new TypeError('A nomination needs details.name and details.contact (s.14).');
+      }
+      if (holds.length) out.holds = holds;
+
+      const done = await this.ctx.db.transaction().execute(async (trx) => {
+        const now = iso(this.ctx.clock.now());
+        const updated = await trx.updateTable('data_requests')
+          .set({ status: 'completed', response: this.encode(withContact(this.ctx.config.contact, out)), completed_at: now, updated_at: now })
+          .where('id', '=', id).where('status', 'not in', CLOSED).executeTakeFirst();
+        if (Number(updated.numUpdatedRows) !== 1) throw closed(id);
+
+        if (request.type === 'nomination') {
+          const d = request.details ?? {};
+          await trx.insertInto('nominees').values({ ...stamps(this.ctx), ...principalColumns(ref), name: String(d.name), contact: String(d.contact), added_at: now, revoked_at: null }).execute();
+        }
+        if (request.type === 'erasure') {
+          if (holds.length === 0) await this.principals.set(ref, { anonymised_at: now }, trx);
+          await this.wipeExports(ref, trx);
+        }
+        return this.find(id, trx);
+      });
+
+      pending.forEach((e) => this.emit(e));
+      this.emit({ event: 'request.completed', at: iso(this.ctx.clock.now()), principal: ref, request_id: id, type: done.type, holds });
+      return done;
+    });
+  }
+
+  /** Reject with a reason (R-6, s.15). A rejected erasure lifts the restriction. */
+  async reject(id: string, reason: RejectReason | null | undefined, note: string | null = null): Promise<DataRequest> {
+    if (!reason || !REJECT_REASONS.includes(reason)) {
+      throw new SahmatiError(ErrorCode.REJECT_NEEDS_REASON, `A rejection needs a reason: ${REJECT_REASONS.join(', ')} (R-6).`);
+    }
+    return this.once(id, async () => {
+      const request = await this.openRequest(id);
+      const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
+      const done = await this.ctx.db.transaction().execute(async (trx) => {
+        const now = iso(this.ctx.clock.now());
+        const updated = await trx.updateTable('data_requests')
+          .set({ status: 'rejected', rejected_reason: reason, rejected_note: note, response: this.encode(withContact(this.ctx.config.contact, { reason, note })), updated_at: now })
+          .where('id', '=', id).where('status', 'not in', CLOSED).executeTakeFirst();
+        if (Number(updated.numUpdatedRows) !== 1) throw closed(id);
+        if (request.type === 'erasure' && !(await this.hasOpenErasure(ref, trx))) {
+          await this.principals.set(ref, { restricted_at: null }, trx);
+        }
+        return this.find(id, trx);
+      });
+      this.emit({ event: 'request.rejected', at: iso(this.ctx.clock.now()), principal: ref, request_id: id, reason });
+      return done;
+    });
+  }
+
+  /** Everything Sahmati knows about the person, for an access request (s.11, R-4). */
+  async export(p: PrincipalLike): Promise<Record<string, unknown>> {
+    const ref = principalRef(p);
+    const purposes: Record<string, unknown> = {};
+    for (const key of Object.keys(this.purposes.all())) {
+      const def = this.purposes.get(key);
+      purposes[key] = {
+        name: def.name, basis: def.basis, data_items: def.data_items,
+        consent: def.basis === 'consent' ? await this.consents.state(ref, key) : null,
+      };
+    }
+    const bundle = {
+      principal: ref,
+      generated_at: iso(this.ctx.clock.now()),
+      personal_data: await this.personalData.export(ref),
+      processing: {
+        purposes,
+        consent_history: (await this.consents.history(ref)).map((c) => ({
+          purpose_key: c.purpose_key, action: c.action, actor: c.actor, source: c.source, notice_id: c.notice_id, at: c.at,
+        })),
+      },
+      shared_with: (await this.logs.sharingFor(ref)).map((s) => ({
+        recipient_id: s.recipient_id, recipient_kind: s.recipient_kind, data_items: s.data_items, purpose_key: s.purpose_key, at: s.at,
+      })),
+      contact: this.ctx.config.contact,
+    };
+    await this.logs.log(ref, 'export', null, null); // L-2 (an export is not data to hold)
+    return bundle;
+  }
+
+  /** request.overdue once per late request (R-7). Safe across servers. */
+  async checkDeadlines(): Promise<number> {
+    const now = iso(this.ctx.clock.now());
+    const late = await this.ctx.db.selectFrom('data_requests').selectAll()
+      .where('status', 'not in', CLOSED).where('due_at', '<', now).where('overdue_notified_at', 'is', null).execute();
+    let fired = 0;
+    for (const row of late) {
+      const won = await this.ctx.db.updateTable('data_requests').set({ overdue_notified_at: now })
+        .where('id', '=', row.id).where('overdue_notified_at', 'is', null).executeTakeFirst();
+      if (Number(won.numUpdatedRows) === 1) {
+        this.emit({ event: 'request.overdue', at: now, principal: { type: row.principal_type, id: row.principal_id }, request_id: row.id, due_at: row.due_at });
+        fired++;
+      }
+    }
+    return fired;
+  }
+
+  async find(id: string, db: Db = this.ctx.db): Promise<DataRequest> {
+    const row = await db.selectFrom('data_requests').selectAll().where('id', '=', id).executeTakeFirst();
+    if (!row) throw new SahmatiError(ErrorCode.NOT_FOUND, `Request ${id} not found.`);
+    return this.toRecord(row);
+  }
+
+  async forPrincipal(p: PrincipalLike): Promise<DataRequest[]> {
+    const ref = principalRef(p);
+    const rows = await this.ctx.db.selectFrom('data_requests').selectAll()
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).orderBy('id', 'desc').execute();
+    return rows.map((r) => this.toRecord(r));
+  }
+
+  async hasOpenErasure(ref: PrincipalRef, db: Db = this.ctx.db): Promise<boolean> {
+    const row = await db.selectFrom('data_requests').select('id')
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id)
+      .where('type', '=', 'erasure').where('status', 'not in', CLOSED).executeTakeFirst();
+    return Boolean(row);
+  }
+
+  private async openRequest(id: string): Promise<DataRequest> {
+    const request = await this.find(id);
+    if (CLOSED.includes(request.status)) throw closed(id, request.status);
+    return request;
+  }
+
+  /** Earlier access exports hold copies of the data: wipe them on erasure. */
+  private async wipeExports(ref: PrincipalRef, db: Db): Promise<void> {
+    const rows = await db.selectFrom('data_requests').select(['id', 'response'])
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id)
+      .where('type', '=', 'access').where('response', 'is not', null).execute();
+    for (const r of rows) {
+      const old = this.decode(r.response);
+      await db.updateTable('data_requests').set({ response: this.encode({ contact: old?.contact ?? this.ctx.config.contact, export: 'erased' }) })
+        .where('id', '=', r.id).execute();
+    }
+  }
+
+  private encode(value: Record<string, unknown>): string {
+    const text = JSON.stringify(value);
+    return this.cipher ? this.cipher.encrypt(text) : text;
+  }
+
+  private decode(value: string | null): Record<string, any> | null {
+    if (!value) return null;
+    return parseJson(this.cipher ? this.cipher.decrypt(value) : value, null);
+  }
+
+  private toRecord(row: Parameters<typeof dataRequest>[0]): DataRequest {
+    return dataRequest({ ...row, response: row.response ? JSON.stringify(this.decode(row.response)) : null });
+  }
+
+  private allProcessors(): string[] {
+    return Object.keys(this.ctx.config.processors);
+  }
+
+  private emit(e: SahmatiEvent): void {
+    this.ctx.events.emit(e);
+  }
+
+  /** One complete/reject at a time per request in this process. */
+  private async once<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.running.get(id) ?? Promise.resolve();
+    const run = prev.catch(() => undefined).then(fn);
+    this.running.set(id, run);
+    try {
+      return await run;
+    } finally {
+      if (this.running.get(id) === run) this.running.delete(id);
+    }
+  }
+}
+
+function withContact(contact: string, response: Record<string, unknown>) {
+  return { contact, ...response }; // R-5, Rule 9
+}
+
+function closed(id: string, status = 'closed') {
+  return new SahmatiError(ErrorCode.REQUEST_CLOSED, `Request ${id} is already ${status}.`);
+}

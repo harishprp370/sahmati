@@ -1,0 +1,149 @@
+# @sahmati/node
+
+Building blocks for India's **Digital Personal Data Protection Act, 2023** and the **DPDP Rules, 2025**, embedded in your Node.js app. It covers consent, notices, rights requests, retention and breach records.
+
+Sahmati (सहमति) means *consent*. This package implements the language-neutral [Sahmati spec](../../spec) and passes its conformance suite, the same suite the [Laravel package](../laravel) runs.
+
+> Sahmati helps you keep the records and run the processes the law asks for. It is not legal advice, and installing it does not make an app compliant on its own.
+
+## Install
+
+```bash
+npm install @sahmati/node kysely
+```
+
+You need Node 22 or newer and a [Kysely](https://kysely.dev) instance for your database (Postgres, MySQL, SQLite or SQL Server). Sahmati keeps its tables under the `sahmati_` prefix and leaves your own tables alone.
+
+## Set up
+
+```ts
+import { createSahmati } from '@sahmati/node';
+import { db } from './db'; // your Kysely instance
+
+export const sahmati = createSahmati({
+  db,
+  encryptionKey: process.env.SAHMATI_KEY, // encrypts access-request exports at rest
+  config: {
+    contact: 'Privacy Desk, privacy@yourapp.in, +91-80-0000-0000',
+    urls: { withdraw: 'https://yourapp.in/privacy', rights: 'https://yourapp.in/privacy/requests' },
+    purposes: {
+      account: { name: 'Your account', basis: 'legitimate_use', legitimate_use: 'voluntary', data_items: ['name', 'email'] },
+      marketing: {
+        name: 'Offers and news', basis: 'consent', data_items: ['email'],
+        description: 'We email you offers. You can stop any time.', retention_days: 30,
+      },
+    },
+    processors: { mailer: { name: 'Mail provider', purposes: ['marketing'] } },
+  },
+});
+
+await sahmati.migrate(); // creates tables if missing and syncs purposes; safe on every deploy
+```
+
+The config is checked at start-up. For example, a response time over 90 days (Rule 14) or a log hold under a year (Rule 8(3)) stops the app with an `INVALID_CONFIG` error. All settings and their defaults are in [spec/config.md](../../spec/config.md).
+
+## Consent
+
+```ts
+const notice = await sahmati.notices.publish(['marketing']); // versioned, never edited
+
+await sahmati.consents.grant(user, 'marketing', { source: 'signup', ip: req.ip });
+await sahmati.has(user, 'marketing');           // true
+await sahmati.consents.withdraw(user, 'marketing'); // emits consent.withdrawn with processors: ['mailer']
+await sahmati.consents.history(user);            // proof of consent, s.6(10)
+```
+
+A person is any object with an `id`. The `type` defaults to `'user'`; set it, as in `{ type: 'admin', id: 5 }`, when you have more than one kind of account. User 5 and Admin 5 are never mixed up.
+
+Checks are **closed by default**. If the database can't be reached, `has()` returns `false`. Set `consent.on_failure` to `'cache'` or `'open'` to change this.
+
+**Children (s.9).** Mark a child with `principals.markChild(user)`. Consent must then come from a verified guardian (`principals.addGuardian(...)`, then `grant(child, purpose, { actor: 'guardian', actor_ref: guardian.id })`). Purposes with `child_blocked: true` are never allowed for children.
+
+### Express
+
+```ts
+import { requireConsent, trackActivity } from '@sahmati/node/express';
+
+app.use(trackActivity(sahmati)); // keeps the inactivity clock current
+app.post('/newsletter', requireConsent(sahmati, 'marketing'), handler); // 403 without consent
+```
+
+Both read `req.user` by default; pass `{ principal: (req) => ... }` to change that.
+
+## Rights requests
+
+Your app verifies who is asking, then tells Sahmati how it did so:
+
+```ts
+const request = await sahmati.requests.open(user, 'erasure', 'otp'); // due in 30 days; restricts processing now
+await sahmati.requests.complete(request.id);   // erases what isn't held, lists the holds
+await sahmati.requests.reject(request.id, 'unverifiable'); // a reason is required
+```
+
+Sahmati can only export or erase data it knows about, so register where your data lives:
+
+```ts
+sahmati.personalData.register('users', {
+  principalType: 'user',
+  export: (ref) => db.selectFrom('users').select(['name', 'email']).where('id', '=', ref.id).execute(),
+  erase: async (ref, isHeld) => {
+    if (await isHeld(`users/${ref.id}`)) return [];
+    await db.updateTable('users').set({ name: 'Deleted user', email: null }).where('id', '=', ref.id).execute();
+    return [`users/${ref.id}`];
+  },
+});
+```
+
+Request types are `access`, `correction`, `completion`, `update`, `erasure`, `grievance` and `nomination`. Access and erasure are carried out by `complete()`. For the other types, make the change in your app first, then call `complete()`.
+
+## Logs and holds
+
+```ts
+await sahmati.log(user, 'update', 'account', `orders/${order.id}`); // keeps orders/123 for a year (Rule 8(3))
+await sahmati.holds.add(user, 'legal', 'Income Tax Act s.44AA', '2033-03-31'); // nothing is erased while held
+await sahmati.logs.share(user, 'mailer', ['email'], 'marketing'); // shows up in access exports
+```
+
+## Jobs
+
+Run these from your scheduler (cron, BullMQ, a serverless timer):
+
+```ts
+await sahmati.checkDeadlines(); // every 15 minutes: overdue requests, breach reminders
+await sahmati.retention.run();  // daily: erasure after holds end, retention.due, inactivity
+```
+
+Both are safe to run on several servers at once: each event fires once.
+
+## Breaches
+
+```ts
+const breach = await sahmati.breaches.record({ kind: 'confidentiality', description: 'Backup bucket was public' });
+// report_due_at = aware_at + 72h; breach.report_due_soon 24h before, breach.report_overdue after
+await sahmati.breaches.notify(breach.id, user, 'email', { description, consequences, mitigation, safety_steps });
+await sahmati.breaches.reportDraft(breach.id); // Rule 7(2)(b)(i)–(vi)
+```
+
+## Events
+
+```ts
+sahmati.on('consent.withdrawn', async (e) => {
+  for (const p of e.processors as string[]) await tellProcessor(p, e.principal);
+});
+sahmati.on('*', (e) => audit.write(e));
+sahmati.events.onError((err, e) => logger.error({ err, event: e.event }));
+```
+
+Listeners run after the change is saved. A listener that throws never breaks the call that caused the event. The full list of events is in [spec/events.md](../../spec/events.md).
+
+## Errors
+
+Every error is a `SahmatiError` with a `code`, such as `NO_PUBLISHED_NOTICE`, `CHILD_NEEDS_GUARDIAN` or `REQUEST_CLOSED`. All codes are listed in [spec/behaviour.md](../../spec/behaviour.md).
+
+## Known limitations
+
+See [CHANGELOG.md](CHANGELOG.md#known-limitations).
+
+## License
+
+Apache-2.0

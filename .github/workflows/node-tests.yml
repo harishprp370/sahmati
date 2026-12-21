@@ -1,0 +1,32 @@
+name: Node package tests
+
+on:
+  push:
+    branches: [main]
+    paths: ['packages/node/**', 'spec/**', '.github/workflows/node-tests.yml']
+  pull_request:
+    paths: ['packages/node/**', 'spec/**', '.github/workflows/node-tests.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24', '26']
+    defaults:
+      run:
+        working-directory: packages/node
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
