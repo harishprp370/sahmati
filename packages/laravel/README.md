@@ -25,7 +25,7 @@ A working app using all of this is in [`examples/laravel-demo`](../../examples/l
 
 ## Install
 
-Requires PHP 8.2+ and Laravel 11, 12 or 13. Set `app.timezone` to `UTC` (the Laravel default): deadlines are stored as UTC.
+Requires PHP 8.2+ and Laravel 11, 12 or 13. Laravel 11 no longer receives security fixes, and recent Composer versions refuse to install it, so move to 12 or 13 when you can. Set `app.timezone` to `UTC` (the Laravel default): deadlines are stored as UTC.
 
 ```bash
 composer require sahmati/laravel
