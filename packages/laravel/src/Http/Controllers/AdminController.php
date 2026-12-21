@@ -1,0 +1,123 @@
+<?php
+
+namespace Sahmati\Laravel\Http\Controllers;
+
+use Illuminate\Http\Request;
+use Illuminate\Routing\Controller;
+use Sahmati\Laravel\Breaches\BreachManager;
+use Sahmati\Laravel\Exceptions\SahmatiException;
+use Sahmati\Laravel\Holds\HoldManager;
+use Sahmati\Laravel\Models\Breach;
+use Sahmati\Laravel\Models\DataRequest;
+use Sahmati\Laravel\Requests\RequestManager;
+use Sahmati\Laravel\Support\PrincipalRef;
+
+/** Staff console (Route::sahmati()). Routes are behind the 'can:<admin_gate>' middleware. */
+class AdminController extends Controller
+{
+    public function index(Request $request)
+    {
+        $status = $request->query('status', 'open');
+        $requests = DataRequest::query()
+            ->when($status === 'open', fn ($q) => $q->whereNotIn('status', ['completed', 'rejected']))
+            ->when($status === 'closed', fn ($q) => $q->whereIn('status', ['completed', 'rejected']))
+            ->orderBy('due_at')
+            ->paginate(25)->withQueryString();
+
+        return view('sahmati::admin.index', [
+            'requests' => $requests,
+            'status' => $status,
+            'overdue' => DataRequest::query()->whereNotIn('status', ['completed', 'rejected'])->where('due_at', '<', now())->count(),
+            'openBreaches' => Breach::query()->where('status', 'open')->count(),
+        ]);
+    }
+
+    public function showRequest(string $id, HoldManager $holds)
+    {
+        $req = DataRequest::query()->findOrFail($id);
+        $ref = new PrincipalRef($req->principal_type, $req->principal_id);
+
+        return view('sahmati::admin.request', [
+            'request' => $req,
+            'holds' => $holds->active($ref),
+            'history' => DataRequest::query()->where($ref->columns())->latest()->get(),
+            'reasons' => DataRequest::REJECT_REASONS,
+        ]);
+    }
+
+    public function completeRequest(Request $request, string $id, RequestManager $requests)
+    {
+        $data = $request->validate(['message' => 'nullable|string|max:2000']);
+        try {
+            $requests->complete($id, array_filter(['message' => $data['message'] ?? null]));
+        } catch (SahmatiException|\InvalidArgumentException $e) {
+            return back()->with('sahmati.error', $e->getMessage());
+        }
+
+        return back()->with('sahmati.status', 'Request completed.');
+    }
+
+    public function rejectRequest(Request $request, string $id, RequestManager $requests)
+    {
+        $data = $request->validate(['reason' => 'required|in:'.implode(',', DataRequest::REJECT_REASONS), 'note' => 'nullable|string|max:2000']);
+        try {
+            $requests->reject($id, $data['reason'], $data['note'] ?? null);
+        } catch (SahmatiException $e) {
+            return back()->with('sahmati.error', $e->getMessage());
+        }
+
+        return back()->with('sahmati.status', 'Request rejected. The person sees the reason.');
+    }
+
+    public function breaches()
+    {
+        return view('sahmati::admin.breaches', [
+            'breaches' => Breach::query()->latest('aware_at')->paginate(25),
+            'kinds' => Breach::KINDS,
+        ]);
+    }
+
+    public function storeBreach(Request $request, BreachManager $breaches)
+    {
+        $data = $request->validate([
+            'kind' => 'required|in:'.implode(',', Breach::KINDS),
+            'description' => 'required|string|max:5000',
+            'aware_at' => 'nullable|date',
+            'affected_count' => 'nullable|integer|min:0',
+        ]);
+        $breach = $breaches->record(array_filter($data, fn ($v) => $v !== null));
+
+        return redirect()->route('sahmati.admin.breach', $breach->id)->with('sahmati.status', 'Breach recorded. Board report due '.$breach->report_due_at->toDayDateTimeString().' UTC.');
+    }
+
+    public function showBreach(string $id, BreachManager $breaches)
+    {
+        $breach = Breach::query()->findOrFail($id);
+
+        return view('sahmati::admin.breach', ['breach' => $breach, 'draft' => $breaches->reportDraft($breach)]);
+    }
+
+    public function updateBreach(Request $request, string $id, BreachManager $breaches)
+    {
+        $breach = Breach::query()->findOrFail($id);
+        $data = $request->validate([
+            'action' => 'required|in:initial_notice,extend,report,close',
+            'until' => 'required_if:action,extend|nullable|date',
+            'cause' => 'nullable|string', 'mitigation' => 'nullable|string',
+            'remediation' => 'nullable|string', 'findings' => 'nullable|string',
+        ]);
+
+        try {
+            match ($data['action']) {
+                'initial_notice' => $breaches->markInitialNotice($breach),
+                'extend' => $breaches->extend($breach, \Carbon\CarbonImmutable::parse($data['until'])),
+                'report' => $breaches->markReported($breach, array_filter($data)),
+                'close' => $breaches->close($breach),
+            };
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('sahmati.error', $e->getMessage());
+        }
+
+        return back()->with('sahmati.status', 'Saved.');
+    }
+}

@@ -1,24 +1,17 @@
 <?php
 
-use App\Http\Controllers\PrivacyController;
+use App\Http\Controllers\DemoController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', [PrivacyController::class, 'home']);
-Route::post('/signup', [PrivacyController::class, 'signup']);
-Route::get('/as/{user}', [PrivacyController::class, 'switchUser']);   // demo only: no passwords
+Route::get('/', [DemoController::class, 'home'])->name('login');   // demo: sign-up doubles as "login"
+Route::post('/signup', [DemoController::class, 'signup']);
+Route::get('/as/{user}', [DemoController::class, 'switchUser']);     // demo only: no passwords
 
-Route::middleware('auth')->group(function () {
-    Route::get('/privacy', [PrivacyController::class, 'privacy']);
-    Route::post('/privacy/consents/{purpose}', [PrivacyController::class, 'updateConsent']);
-    Route::post('/privacy/requests', [PrivacyController::class, 'openRequest']);
-    Route::get('/privacy/requests/{dataRequest}/download', [PrivacyController::class, 'download']);
+// Only reachable with marketing consent.
+Route::get('/newsletter', [DemoController::class, 'newsletter'])->middleware(['auth', 'sahmati.consent:marketing']);
 
-    // Only reachable with marketing consent.
-    Route::get('/newsletter', [PrivacyController::class, 'newsletter'])->middleware('sahmati.consent:marketing');
-});
+// Sahmati's ready-made screens: /privacy, /privacy/notice, /privacy-admin
+Route::sahmati();
 
-// Demo staff page (no access control: demo only).
-Route::get('/admin', [PrivacyController::class, 'admin']);
-Route::post('/admin/requests/{dataRequest}/complete', [PrivacyController::class, 'completeRequest']);
-Route::post('/admin/requests/{dataRequest}/reject', [PrivacyController::class, 'rejectRequest']);
-Route::post('/admin/breaches', [PrivacyController::class, 'recordBreach']);
+// Sahmati JSON API at /api/privacy (session auth in this demo; use Sanctum in real apps)
+Route::sahmatiApi();

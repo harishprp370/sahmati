@@ -93,6 +93,12 @@ class Sahmati
         return $this->container->make(\Sahmati\Laravel\Retention\RetentionManager::class);
     }
 
+    /** Helpers shared by the ready-made screens and API (consent forms, requests). */
+    public function ui(): \Sahmati\Laravel\Ui\PrivacyCentre
+    {
+        return $this->container->make(\Sahmati\Laravel\Ui\PrivacyCentre::class);
+    }
+
     /** Request and breach deadlines (R-7, B-2). Returns events fired. */
     public function checkDeadlines(): int
     {

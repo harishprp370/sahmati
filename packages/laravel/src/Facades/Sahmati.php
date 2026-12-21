@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static \Sahmati\Laravel\Breaches\BreachManager breaches()
  * @method static \Sahmati\Laravel\Retention\RetentionManager retention()
  * @method static int checkDeadlines()
+ * @method static \Sahmati\Laravel\Ui\PrivacyCentre ui()
  * @method static \Sahmati\Laravel\Models\ProcessingLog log(\Illuminate\Database\Eloquent\Model|\Sahmati\Laravel\Support\PrincipalRef|array $principal, string $action, ?string $purpose = null, ?string $resource = null, array $fields = [])
  * @method static \Sahmati\Laravel\Consent\PendingConsent consent(\Illuminate\Database\Eloquent\Model|\Sahmati\Laravel\Support\PrincipalRef|array $principal, string $purpose)
  *

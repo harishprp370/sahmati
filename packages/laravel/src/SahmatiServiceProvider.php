@@ -21,6 +21,7 @@ class SahmatiServiceProvider extends PackageServiceProvider
         $package
             ->name('sahmati')
             ->hasConfigFile()
+            ->hasViews('sahmati')
             ->hasMigrations([
                 'create_sahmati_tables',
             ])
@@ -53,5 +54,23 @@ class SahmatiServiceProvider extends PackageServiceProvider
     public function packageBooted(): void
     {
         $this->app->make(Router::class)->aliasMiddleware('sahmati.consent', RequireConsent::class);
+
+        // <x-sahmati::consent-form />, <x-sahmati::banner />
+        \Illuminate\Support\Facades\Blade::anonymousComponentPath(__DIR__.'/../resources/views/components', 'sahmati');
+
+        // Ready-made screens and API, opt-in from the app's routes file.
+        \Illuminate\Support\Facades\Route::macro('sahmati', function () {
+            require __DIR__.'/../routes/sahmati.php';
+        });
+        \Illuminate\Support\Facades\Route::macro('sahmatiApi', function () {
+            require __DIR__.'/../routes/sahmati-api.php';
+        });
+
+        // Staff console: denied until the app defines this Gate.
+        $gate = $this->app->make(\Illuminate\Contracts\Auth\Access\Gate::class);
+        $ability = config('sahmati.ui.admin_gate', 'sahmati.admin');
+        if (! $gate->has($ability)) {
+            $gate->define($ability, fn ($user = null) => false);
+        }
     }
 }

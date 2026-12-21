@@ -1,0 +1,136 @@
+<?php
+
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
+use Sahmati\Laravel\Concerns\HasConsents;
+use Sahmati\Laravel\Concerns\HasPersonalData;
+use Sahmati\Laravel\Facades\Sahmati;
+use Sahmati\Laravel\Models\Breach;
+use Sahmati\Laravel\Models\DataRequest;
+
+class UiUser extends Authenticatable
+{
+    use HasConsents, HasPersonalData;
+
+    protected $table = 'ui_users';
+    protected $guarded = [];
+    protected array $personalData = ['name', 'email'];
+}
+
+beforeEach(function () {
+    Schema::create('ui_users', function (Blueprint $t) {
+        $t->id();
+        $t->string('name')->nullable();
+        $t->string('email')->nullable();
+        $t->boolean('is_staff')->default(false);
+        $t->timestamps();
+    });
+    config()->set('sahmati.ui.api_middleware', ['api', 'auth']);
+    config()->set('sahmati.ui.banner_purposes', ['marketing']);
+    Route::get('/login', fn () => 'login')->name('login');
+    Route::sahmati();
+    Route::sahmatiApi();
+    app('router')->getRoutes()->refreshNameLookups();
+
+    Sahmati::personalData()->model(UiUser::class);
+    Sahmati::notices()->publish(['marketing', 'ads_tracking']);
+    $this->user = UiUser::query()->create(['name' => 'Asha', 'email' => 'asha@example.test']);
+    $this->other = UiUser::query()->create(['name' => 'Ravi', 'email' => 'ravi@example.test']);
+});
+
+it('shows the privacy centre and toggles consent', function () {
+    $this->actingAs($this->user)->get('/privacy')->assertOk()->assertSee('Your privacy')->assertSee('Turn on');
+
+    $this->post('/privacy/consents/marketing', ['action' => 'grant'])->assertRedirect();
+    expect($this->user->hasConsent('marketing'))->toBeTrue()
+        ->and($this->user->consentHistory()->last()->source)->toBe('privacy_centre');
+
+    $this->post('/privacy/consents/marketing', ['action' => 'withdraw']);
+    expect($this->user->hasConsent('marketing'))->toBeFalse();
+    $this->get('/privacy')->assertSee('Withdrew');
+});
+
+it('requires sign-in and refuses unknown purposes', function () {
+    $this->get('/privacy')->assertRedirect();
+    $this->actingAs($this->user)->post('/privacy/consents/account', ['action' => 'grant'])->assertNotFound();
+});
+
+it('answers access requests at once and only lets the owner download', function () {
+    $this->actingAs($this->user)->post('/privacy/requests', ['type' => 'access'])->assertRedirect();
+    $req = DataRequest::query()->where('type', 'access')->firstOrFail();
+
+    $this->get("/privacy/requests/{$req->id}/download")->assertOk()->assertSee('asha@example.test');
+    $this->actingAs($this->other)->get("/privacy/requests/{$req->id}/download")->assertNotFound();
+});
+
+it('shows the public notice', function () {
+    $this->get('/privacy/notice')->assertOk()->assertSee('Version 1');
+});
+
+it('keeps the staff console closed until the gate is defined', function () {
+    $this->actingAs($this->user)->get('/privacy-admin')->assertForbidden();
+
+    Gate::define('sahmati.admin', fn ($u) => $u->is_staff);
+    $staff = UiUser::query()->create(['name' => 'Staff', 'is_staff' => true]);
+    $this->actingAs($staff)->get('/privacy-admin')->assertOk()->assertSee('overdue');
+});
+
+it('lets staff complete and reject requests and record breaches', function () {
+    Gate::define('sahmati.admin', fn () => true);
+    $erase = Sahmati::requests()->open($this->user, 'erasure', 'otp');
+    $grievance = Sahmati::requests()->open($this->user, 'grievance', 'session');
+
+    $this->actingAs($this->other)->get("/privacy-admin/requests/{$erase->id}")->assertOk()->assertSee('Erasure request');
+    $this->post("/privacy-admin/requests/{$erase->id}/complete")->assertRedirect();
+    expect($this->user->fresh()->name)->toBeNull();
+
+    $this->post("/privacy-admin/requests/{$grievance->id}/reject", ['reason' => 'frivolous', 'note' => 'n'])->assertRedirect();
+    expect($grievance->fresh()->status)->toBe('rejected');
+    $this->post("/privacy-admin/requests/{$grievance->id}/reject", ['reason' => 'other'])->assertSessionHas('sahmati.error');
+
+    $this->post('/privacy-admin/breaches', ['kind' => 'confidentiality', 'description' => 'Leaked CSV'])->assertRedirect();
+    $breach = Breach::query()->firstOrFail();
+    $this->get("/privacy-admin/breaches/{$breach->id}")->assertOk()->assertSee('Leaked CSV');
+    $this->post("/privacy-admin/breaches/{$breach->id}", ['action' => 'report', 'cause' => 'Misconfigured bucket'])->assertRedirect();
+    expect($breach->fresh()->status)->toBe('reported');
+});
+
+it('records banner choices for visitors with equal accept and reject', function () {
+    $html = Blade::render('<x-sahmati::banner />');
+    expect($html)->toContain('value="accept"')->toContain('value="reject"');
+
+    $this->post('/privacy/banner', ['choice' => 'reject'])->assertRedirect()->assertCookie('sahmati_banner');
+    expect(\Sahmati\Laravel\Models\Consent::query()->where('principal_type', 'visitor')->value('action'))->toBe('deny');
+});
+
+it('renders the consent form with nothing pre-ticked and records choices', function () {
+    $html = Blade::render('<form><x-sahmati::consent-form :purposes="[\'marketing\']" /></form>');
+    expect($html)->toContain('name="sahmati_consents[]"')->not->toContain('checked');
+
+    $request = request();
+    Sahmati::ui()->recordChoices($this->user, ['marketing'], [], $request);
+    expect($this->user->consent('marketing')->state())->toBe('denied');
+});
+
+it('serves the JSON API with the same rules', function () {
+    $this->actingAs($this->user)->getJson('/api/privacy')->assertOk()
+        ->assertJsonPath('consents.0.purpose', 'marketing')->assertJsonPath('consents.0.allowed', false);
+
+    $this->postJson('/api/privacy/consents/marketing', ['action' => 'grant'])->assertOk()->assertJsonPath('consents.0.allowed', true);
+
+    $res = $this->postJson('/api/privacy/requests', ['type' => 'access'])->assertCreated();
+    $this->getJson('/api/privacy/requests/'.$res->json('id'))->assertOk()->assertJsonPath('response.export.personal_data.ui_users.0.email', 'asha@example.test');
+    $this->actingAs($this->other)->getJson('/api/privacy/requests/'.$res->json('id'))->assertNotFound();
+
+    $this->getJson('/api/privacy/notice/marketing')->assertOk()->assertJsonPath('version', 1);
+});
+
+it('returns the error code when consent is not allowed', function () {
+    Sahmati::principals()->markChild($this->user);
+    $this->actingAs($this->user)->postJson('/api/privacy/consents/marketing', ['action' => 'grant'])
+        ->assertStatus(422)->assertJsonPath('error', 'CHILD_NEEDS_GUARDIAN');
+});

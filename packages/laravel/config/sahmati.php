@@ -79,6 +79,23 @@ return [
         'mode' => 'anonymise',             // anonymise | delete
     ],
 
+    // Ready-made screens: Route::sahmati() and Route::sahmatiApi() (optional).
+    'ui' => [
+        'prefix' => 'privacy',                       // privacy centre for signed-in people
+        'middleware' => ['web'],
+        'auth_middleware' => ['auth'],
+        'admin_prefix' => 'privacy-admin',           // staff console
+        'admin_gate' => 'sahmati.admin',             // define this Gate; denied until you do
+        'api_prefix' => 'api/privacy',
+        'api_middleware' => ['api', 'auth:sanctum'],
+        'layout' => null,                            // null = Sahmati's own page; or a view name with @yield('content')
+        'consent_purposes' => null,                  // purposes shown on the privacy page; null = all consent-based
+        'banner_purposes' => [],                     // purposes on the cookie/tracking banner, e.g. ['analytics']
+        'request_types' => ['access', 'correction', 'erasure', 'grievance', 'nomination'],
+        'identity_method' => 'session',              // recorded on requests made while signed in
+        'instant_access' => true,                    // answer access requests at once with the export
+    ],
+
     // Database table prefix for Sahmati tables.
     'table_prefix' => 'sahmati_',
 ];

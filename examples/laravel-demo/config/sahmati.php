@@ -85,9 +85,21 @@ return [
         'mode' => 'anonymise',             // anonymise | delete
     ],
 
-    'tenancy' => [
-        'enabled' => false,
-        'column' => 'tenant_id',
+
+    'ui' => [
+        'prefix' => 'privacy',
+        'middleware' => ['web'],
+        'auth_middleware' => ['auth'],
+        'admin_prefix' => 'privacy-admin',
+        'admin_gate' => 'sahmati.admin',
+        'api_prefix' => 'api/privacy',
+        'api_middleware' => ['web', 'auth'],          // demo uses the session; real apps: ['api', 'auth:sanctum']
+        'layout' => 'layout',                         // use the demo's own layout
+        'consent_purposes' => null,
+        'banner_purposes' => ['analytics'],
+        'request_types' => ['access', 'correction', 'erasure', 'grievance', 'nomination'],
+        'identity_method' => 'session',
+        'instant_access' => true,
     ],
 
     // Database table prefix for Sahmati tables.

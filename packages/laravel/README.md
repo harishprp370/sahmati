@@ -6,6 +6,7 @@ DPDP Act building blocks for Laravel. Consent, notices, rights requests, logs, r
 > Sahmati helps you build DPDP features. **It is not legal advice.**
 
 - [Install](#install)
+- [Ready-made screens](#ready-made-screens)
 - [Purposes and notices](#purposes-and-notices)
 - [Consent](#consent)
 - [Children](#children)
@@ -39,6 +40,65 @@ SAHMATI_CONTACT="Privacy Desk, privacy@example.com, +91 ..."
 SAHMATI_WITHDRAW_URL="https://example.com/privacy"
 SAHMATI_RIGHTS_URL="https://example.com/privacy"
 ```
+
+## Ready-made screens
+
+Add one line to `routes/web.php` and you get working privacy pages:
+
+```php
+Route::sahmati();      // privacy centre, public notice, banner endpoint, staff console
+Route::sahmatiApi();   // optional JSON API for SPAs and mobile apps
+```
+
+| Page | URL | Who |
+|---|---|---|
+| Privacy centre: turn uses on or off, consent history, requests, download my data | `/privacy` | signed-in person |
+| Current privacy notice | `/privacy/notice` | anyone |
+| Staff console: requests by due date, complete or reject with a reason, holds, breach register, Board report | `/privacy-admin` | staff |
+
+**Staff access** is denied until you define the Gate:
+
+```php
+// AppServiceProvider::boot()
+Gate::define('sahmati.admin', fn (User $user) => $user->is_admin);
+```
+
+**Components** for your own pages:
+
+```blade
+{{-- In your sign-up form: the notice, plus unticked choices --}}
+<x-sahmati::consent-form :purposes="['marketing', 'analytics']" />
+
+{{-- In your layout: cookie/tracking banner for config('sahmati.ui.banner_purposes') --}}
+<x-sahmati::banner />
+```
+
+```php
+// Sign-up controller: ticked = granted, the rest = denied, with IP, user agent and the notice shown
+Sahmati::ui()->recordChoices($user, ['marketing', 'analytics'], $request->input('sahmati_consents', []), $request);
+```
+
+The banner gives **Accept** and **Reject** equal weight and remembers visitors who aren't signed in, using an anonymous cookie id.
+
+**Make it look like your app:**
+- Set `sahmati.ui.layout` to your layout view (it needs `@yield('content')`), and the pages render inside it.
+- Override colours with CSS variables: `.sahmati { --sahmati-accent: #4f46e5; --sahmati-radius: 4px; }`. Add the class `s-dark-auto` for automatic dark mode.
+- Or publish the Blade views and edit them: `php artisan vendor:publish --tag=sahmati-views`.
+
+Paths, middleware, which purposes and request types are shown, and whether access requests are answered instantly are all set in `config('sahmati.ui')`.
+
+**JSON API** (`Route::sahmatiApi()`, `auth:sanctum` by default):
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/privacy` | consents, requests, contact |
+| POST | `/api/privacy/consents/{purpose}` | `{"action": "grant" \| "withdraw" \| "deny"}` |
+| GET | `/api/privacy/history` | consent records |
+| POST | `/api/privacy/requests` | `{"type": "access", "message": "..."}` |
+| GET | `/api/privacy/requests/{id}` | status and response (own requests only) |
+| GET | `/api/privacy/notice/{purpose}` | current notice (public) |
+
+Errors come back as `422 {"error": "CHILD_NEEDS_GUARDIAN", "message": "..."}`.
 
 ## Purposes and notices
 

@@ -37,14 +37,14 @@
     <a href="/">Sign up</a>
     <a href="/privacy">My privacy</a>
     <a href="/newsletter">Newsletter</a>
-    <a href="/admin">Staff</a>
+    <a href="/privacy-admin">Staff</a>
+    <a href="/privacy/notice">Notice</a>
     <span class="muted" style="margin-left:auto">@auth Signed in as {{ auth()->user()->name }} @endauth</span>
 </header>
 <main>
-    @if (session('status')) <div class="flash">{{ session('status') }}</div> @endif
-    @if (session('error')) <div class="flash error">{{ session('error') }}</div> @endif
     @yield('content')
     <p class="muted">Demo of <code>sahmati/laravel</code>. Not legal advice.</p>
 </main>
+<x-sahmati::banner />
 </body>
 </html>
