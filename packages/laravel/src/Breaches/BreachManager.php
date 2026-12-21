@@ -65,7 +65,12 @@ class BreachManager
     /** The Board allowed more time (Rule 7(2)(b)). */
     public function extend(Breach $breach, DateTimeInterface $until): Breach
     {
-        $breach->update(['extension_until' => $until, 'report_due_at' => $until]);
+        if (CarbonImmutable::instance($until)->lte($breach->report_due_at)) {
+            throw new InvalidArgumentException('An extension must move the deadline later.');
+        }
+        // New deadline: reminders fire again for it.
+        $breach->update(['extension_until' => $until, 'report_due_at' => $until,
+            'due_soon_notified_at' => null, 'overdue_notified_at' => null]);
 
         return $breach;
     }
@@ -153,18 +158,31 @@ class BreachManager
 
         foreach ($open as $breach) {
             if ($breach->due_soon_notified_at === null && now()->gte($breach->report_due_at->copy()->subHours(24)) && now()->lt($breach->report_due_at)) {
-                $breach->update(['due_soon_notified_at' => now()]);
-                $this->events->dispatch(new BreachReportDueSoon($breach));
-                $fired++;
+                if ($this->claim($breach, 'due_soon_notified_at')) {
+                    $this->events->dispatch(new BreachReportDueSoon($breach));
+                    $fired++;
+                }
             }
             if ($breach->overdue_notified_at === null && now()->gt($breach->report_due_at)) {
-                $breach->update(['overdue_notified_at' => now()]);
-                $this->events->dispatch(new BreachReportOverdue($breach));
-                $fired++;
+                if ($this->claim($breach, 'overdue_notified_at')) {
+                    $this->events->dispatch(new BreachReportOverdue($breach));
+                    $fired++;
+                }
             }
         }
 
         return $fired;
+    }
+
+    /** Set $column only if still empty; true if this run set it (safe across servers). */
+    private function claim(Breach $breach, string $column): bool
+    {
+        $won = Breach::query()->whereKey($breach->getKey())->whereNull($column)->update([$column => now()]) === 1;
+        if ($won) {
+            $breach->setAttribute($column, now())->syncOriginalAttribute($column);
+        }
+
+        return $won;
     }
 
     private function reportHours(): int

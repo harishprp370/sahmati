@@ -79,11 +79,6 @@ return [
         'mode' => 'anonymise',             // anonymise | delete
     ],
 
-    'tenancy' => [
-        'enabled' => false,
-        'column' => 'tenant_id',
-    ],
-
     // Database table prefix for Sahmati tables.
     'table_prefix' => 'sahmati_',
 ];

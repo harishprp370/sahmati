@@ -13,11 +13,21 @@ class Marker extends Model
     /** Run $callback once per key; later calls are skipped. */
     public static function once(string $key, callable $callback): bool
     {
-        if (static::query()->where('key', $key)->exists()) {
-            return false;
+        $model = new static;
+        $inserted = static::query()->insertOrIgnore([
+            $model->getKeyName() => (string) \Illuminate\Support\Str::ulid(),
+            'key' => $key, 'at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        if ($inserted === 0) {
+            return false;   // another run got here first
         }
-        static::query()->create(['key' => $key, 'at' => now()]);
-        $callback();
+
+        try {
+            $callback();
+        } catch (\Throwable $e) {
+            static::query()->where('key', $key)->delete();   // let the next run retry
+            throw $e;
+        }
 
         return true;
     }

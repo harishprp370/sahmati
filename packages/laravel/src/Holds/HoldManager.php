@@ -49,6 +49,15 @@ class HoldManager
         return $this->active($principal)->contains(fn (Hold $h) => $h->covers($resource));
     }
 
+    /**
+     * R-2: a restricted person's data may still be used for a purpose that a hold
+     * names explicitly, e.g. scope ['purpose:billing'] for tax records.
+     */
+    public function coversPurpose(Eloquent|PrincipalRef|array $principal, string $purpose): bool
+    {
+        return $this->active($principal)->contains(fn (Hold $h) => in_array("purpose:{$purpose}", $h->scope ?? [], true));
+    }
+
     /** Rule 8(3): keep logged data for at least a year from processing (H-1). */
     public function extendLogHold(PrincipalRef $ref, ?string $resource, DateTimeInterface $until): void
     {

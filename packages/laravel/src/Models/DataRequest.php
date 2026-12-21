@@ -12,7 +12,7 @@ class DataRequest extends Model
 
     protected $casts = [
         'details' => 'array',
-        'response' => 'array',
+        'response' => 'encrypted:array',   // access exports contain personal data
         'due_at' => 'datetime',
         'overdue_notified_at' => 'datetime',
         'completed_at' => 'datetime',

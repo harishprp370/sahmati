@@ -54,9 +54,10 @@ trait HasPersonalData
             return null;
         }
         $value = (string) $value;
-        $keep = min($visible, intdiv(strlen($value), 2));
+        $length = mb_strlen($value);
+        $keep = min($visible, intdiv($length, 2));
 
-        return str_repeat('•', max(strlen($value) - $keep, 0)).substr($value, -$keep ?: strlen($value));
+        return str_repeat('•', $length - $keep).($keep > 0 ? mb_substr($value, -$keep) : '');
     }
 
     /** Replacement used when anonymising. Default: null. */
@@ -81,6 +82,6 @@ trait HasPersonalData
         foreach (array_keys($this->personalDataFields()) as $field) {
             $this->setAttribute($field, $this->anonymisedValue($field));
         }
-        $this->save();
+        $this->saveQuietly();   // no observers: they might copy the data elsewhere again
     }
 }

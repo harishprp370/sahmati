@@ -96,11 +96,14 @@ class RequestManager
         $request = $this->find($request);
         $ref = new PrincipalRef($request->principal_type, $request->principal_id);
         $holds = [];
+        $erased = null;
 
-        DB::transaction(function () use ($request, $ref, &$response, &$holds) {
+        DB::transaction(function () use (&$request, $ref, &$response, &$holds, &$erased) {
+            $request = $this->lockOpen($request);
+
             match ($request->type) {
                 'access' => $response['export'] = $this->export($ref),
-                'erasure' => $holds = $this->erase($ref, $response),
+                'erasure' => [$erased, $holds] = $this->erase($ref, $response),
                 'nomination' => $this->addNominee($ref, $request->details ?? []),
                 default => null,
             };
@@ -112,6 +115,10 @@ class RequestManager
             ]);
         });
 
+        // Events go out only after the data is committed (processors may act on them).
+        if ($erased !== null) {
+            $this->events->dispatch(new PrincipalErased($ref, $erased, $this->allProcessors()));
+        }
         $this->events->dispatch(new RequestCompleted($ref, $request, $holds));
 
         return $request;
@@ -125,15 +132,26 @@ class RequestManager
                 'A rejection needs a reason: '.implode(', ', DataRequest::REJECT_REASONS).' (R-6).');
         }
 
-        $request = $this->find($request);
-        $request->update([
-            'status' => 'rejected',
-            'rejected_reason' => $reason,
-            'rejected_note' => $note,
-            'response' => $this->withContact(['reason' => $reason, 'note' => $note]),
-        ]);
+        $ref = null;
+        DB::transaction(function () use (&$request, $reason, $note, &$ref) {
+            $request = $this->lockOpen($this->find($request));
+            $ref = new PrincipalRef($request->principal_type, $request->principal_id);
 
-        $this->events->dispatch(new RequestRejected(new PrincipalRef($request->principal_type, $request->principal_id), $request));
+            $request->update([
+                'status' => 'rejected',
+                'rejected_reason' => $reason,
+                'rejected_note' => $note,
+                'response' => $this->withContact(['reason' => $reason, 'note' => $note]),
+            ]);
+
+            // A rejected erasure must not lead to erasure: lift the restriction
+            // unless another erasure request is still open.
+            if ($request->type === 'erasure' && ! $this->hasOpenErasure($ref)) {
+                $this->principals->set($ref, ['restricted_at' => null]);
+            }
+        });
+
+        $this->events->dispatch(new RequestRejected($ref, $request));
 
         return $request;
     }
@@ -166,7 +184,7 @@ class RequestManager
             'contact' => $this->config->get('sahmati.contact'),
         ];
 
-        $this->logger->log($ref, 'export', null, 'sahmati/export');   // L-2
+        $this->logger->log($ref, 'export', null);   // L-2 (no resource: an export is not data to hold)
 
         return $bundle;
     }
@@ -184,12 +202,36 @@ class RequestManager
             ->whereNull('overdue_notified_at')
             ->get();
 
+        $fired = 0;
         foreach ($late as $request) {
-            $request->update(['overdue_notified_at' => now()]);
-            $this->events->dispatch(new RequestOverdue(new PrincipalRef($request->principal_type, $request->principal_id), $request));
+            // Claim it with a conditional update so two servers don't both fire.
+            $won = DataRequest::query()->whereKey($request->getKey())->whereNull('overdue_notified_at')
+                ->update(['overdue_notified_at' => now()]) === 1;
+            if ($won) {
+                $this->events->dispatch(new RequestOverdue(new PrincipalRef($request->principal_type, $request->principal_id), $request));
+                $fired++;
+            }
         }
 
-        return $late->count();
+        return $fired;
+    }
+
+    public function hasOpenErasure(PrincipalRef $ref): bool
+    {
+        return DataRequest::query()->where($ref->columns())->where('type', 'erasure')
+            ->whereNotIn('status', ['completed', 'rejected'])->exists();
+    }
+
+    /** Re-read the row with a lock and refuse to act on a closed request. */
+    private function lockOpen(DataRequest $request): DataRequest
+    {
+        $fresh = DataRequest::query()->lockForUpdate()->findOrFail($request->getKey());
+        if ($fresh->isClosed()) {
+            throw SahmatiException::make(SahmatiException::REQUEST_CLOSED,
+                "Request {$fresh->id} is already {$fresh->status}.");
+        }
+
+        return $fresh;
     }
 
     public function find(DataRequest|string $request): DataRequest
@@ -197,7 +239,7 @@ class RequestManager
         return $request instanceof DataRequest ? $request : DataRequest::query()->findOrFail($request);
     }
 
-    /** @return list<array> holds kept */
+    /** @return array{0: list<string>, 1: list<array>} erased resources, holds kept */
     private function erase(PrincipalRef $ref, array &$response): array
     {
         $erased = $this->personalData->erase($ref);
@@ -207,10 +249,13 @@ class RequestManager
             $this->principals->set($ref, ['anonymised_at' => now()]);
         }
 
-        $response['erased'] = $erased;
-        $this->events->dispatch(new PrincipalErased($ref, $erased, $this->allProcessors()));
+        // Earlier access exports hold copies of the data: wipe them too.
+        DataRequest::query()->where($ref->columns())->where('type', 'access')->whereNotNull('response')
+            ->get()->each(fn (DataRequest $r) => $r->update(['response' => ['contact' => $r->response['contact'] ?? null, 'export' => 'erased']]));
 
-        return $this->holds->describe($active);
+        $response['erased'] = $erased;
+
+        return [$erased, $this->holds->describe($active)];
     }
 
     private function addNominee(PrincipalRef $ref, array $details): void

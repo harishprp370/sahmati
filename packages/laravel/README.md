@@ -23,7 +23,7 @@ A working app using all of this is in [`examples/laravel-demo`](../../examples/l
 
 ## Install
 
-Requires PHP 8.2+ and Laravel 11, 12 or 13.
+Requires PHP 8.2+ and Laravel 11, 12 or 13. Set `app.timezone` to `UTC` (the Laravel default): deadlines are stored as UTC.
 
 ```bash
 composer require sahmati/laravel
@@ -154,7 +154,11 @@ $user->masked('phone');                              // ••••••3210
 
 // In a service provider: where each person's data lives
 Sahmati::personalData()->model(User::class)->model(Order::class, 'user_id');
+// If you have more than one kind of person (User, Admin), say who the foreign key points to:
+Sahmati::personalData()->model(Admin::class)->model(AuditNote::class, 'admin_id', for: Admin::class);
 ```
+
+Rows are only matched for the same kind of person, so `User 5` never touches `Admin 5`. Soft-deleted rows are included and really deleted. Access exports are stored encrypted, and erasure wipes earlier exports.
 
 ## Rights requests
 
@@ -171,7 +175,7 @@ Sahmati::requests()->complete($req);   // erases what isn't held, lists what is 
 Sahmati::requests()->reject($req, 'frivolous', 'Reason shown to the person');   // a reason is required
 ```
 
-Erasure **restricts** the person straight away. Anything under a hold is kept, and the retention job erases it once the hold ends.
+Erasure **restricts** the person straight away. Rejecting it lifts the restriction; nothing is erased unless the request is completed. A purpose can keep running during a restriction if a hold names it: `Sahmati::holds()->add($user, 'legal', 'GST Act s.36', $until, ['purpose:billing'])`. Anything under a hold is kept, and the retention job erases it once the hold ends.
 
 **Identity:** you check who is asking. Sahmati records the method you used.
 
@@ -260,6 +264,17 @@ Schedule::command('sahmati:retention')->daily();
 - **Verify identity.** Your app checks who someone is. Sahmati records how.
 - **Decide your legal position.** Purposes, legitimate uses, retention periods and exemptions are your call.
 - **Act as a Consent Manager** under Rule 4. It's a library, not a registered platform.
+
+## Known limitations (0.x)
+
+- **Multi-tenancy** isn't available yet. The setting was removed until every query is scoped.
+- **Rule 8(3) hold** is one hold per person covering all logged resources, with the latest end date. It can keep old data longer than a year if the person stays active.
+- **Inactivity erasure** erases everything not held; per-purpose exemptions aren't applied yet.
+- **Children** are only treated as children after `markChild()`. Sahmati doesn't read dates of birth.
+- **Consent records** (with IP and user agent) are kept indefinitely; `consent.record_retention_years` isn't enforced yet.
+- **Append-only** notices and consents are protected in Eloquent, not by database triggers.
+- **Two very fast clicks** on withdraw can record two withdrawals.
+- Schedule jobs with `->withoutOverlapping()->onOneServer()`.
 
 ## How it's tested
 

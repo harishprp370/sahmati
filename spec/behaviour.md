@@ -29,7 +29,7 @@ Each rule has an ID. Conformance cases reference these IDs.
 
 ## Rights requests
 - **R-1** `due_at` = `created_at` + `requests.response_days` (config). `response_days` MUST be between 1 and 90 (Rule 14(3)); config validation fails otherwise.
-- **R-2** Opening an `erasure` request sets `restricted_at` on the principal. While restricted, `has()` returns `false` for every purpose that is not covered by an active hold.
+- **R-2** Opening an `erasure` request sets `restricted_at` on the principal. While restricted, `has()` returns `false` for every purpose that is not covered by an active hold. A hold covers a purpose when its scope contains `purpose:<key>`. Rejecting the erasure request lifts the restriction unless another erasure request is open; data is only erased after an erasure request is completed (or by the inactivity rule, H-5). Completing or rejecting a closed request fails with `REQUEST_CLOSED`.
 - **R-3** Completing an `erasure` request:
   - items covered by active holds are kept; the response lists the holds (kind, law_ref, until);
   - everything else is anonymised via the app's registered erase handlers (D-025); hard delete only if the model opts in;

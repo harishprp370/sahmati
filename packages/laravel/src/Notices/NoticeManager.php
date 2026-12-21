@@ -119,15 +119,28 @@ class NoticeManager
                 continue;
             }
 
-            if ($send) {
-                $send($ref, $notice);
-            }
-
-            $delivery = \Sahmati\Laravel\Models\NoticeDelivery::query()->create($ref->columns() + [
+            // Claim first (unique index), so a parallel run can't send twice.
+            $claimed = \Sahmati\Laravel\Models\NoticeDelivery::query()->insertOrIgnore($ref->columns() + [
+                'id' => (string) \Illuminate\Support\Str::ulid(),
                 'notice_id' => $notice->id,
                 'channel' => $channel,
                 'sent_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
             ]);
+            if ($claimed === 0) {
+                continue;
+            }
+            $delivery = \Sahmati\Laravel\Models\NoticeDelivery::query()->where('notice_id', $notice->id)->where($ref->columns())->first();
+
+            if ($send) {
+                try {
+                    $send($ref, $notice);
+                } catch (\Throwable $e) {
+                    $delivery->delete();   // not sent: allow a retry
+                    throw $e;
+                }
+            }
             $this->events->dispatch(new \Sahmati\Laravel\Events\NoticeDelivered($ref, $delivery));
             $count++;
         }

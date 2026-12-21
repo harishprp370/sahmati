@@ -25,39 +25,62 @@ class PersonalDataRegistry
 
     public function __construct(private HoldManager $holds, private Config $config) {}
 
+    /** Principal type of the first model registered without a foreign key. */
+    private ?string $primaryType = null;
+
     /**
      * @param  class-string<Eloquent>  $class  model using HasPersonalData
      * @param  string|null  $foreignKey  column holding the principal id; null = the model is the principal
+     * @param  string|null  $for  principal type (class or morph alias) the foreign key points to;
+     *                            defaults to the first model registered as a principal
      */
-    public function model(string $class, ?string $foreignKey = null, ?string $name = null): self
+    public function model(string $class, ?string $foreignKey = null, ?string $name = null, ?string $for = null): self
     {
         if (! in_array(HasPersonalData::class, class_uses_recursive($class), true)) {
             throw new InvalidArgumentException("{$class} must use the HasPersonalData trait.");
         }
 
-        $query = function (PrincipalRef $ref) use ($class, $foreignKey): Builder {
-            $model = new $class;
+        $model = new $class;
+        if ($foreignKey === null) {
+            $principalType = $for ?? $model->getMorphClass();
+            $this->primaryType ??= $principalType;
+        } else {
+            $principalType = $for !== null && class_exists($for) ? (new $for)->getMorphClass() : $for;
+        }
+        $softDeletes = in_array(\Illuminate\Database\Eloquent\SoftDeletes::class, class_uses_recursive($class), true);
 
-            return $foreignKey === null
-                ? $class::query()->where($model->getKeyName(), $ref->id)
-                : $class::query()->where($foreignKey, $ref->id);
+        // Only rows for the same kind of principal: User 5 must never match Admin 5.
+        $matches = fn (PrincipalRef $ref) => $ref->type === ($principalType ?? $this->primaryType);
+
+        $query = function (PrincipalRef $ref) use ($class, $model, $foreignKey, $softDeletes): Builder {
+            $q = $class::query();
+            if ($softDeletes) {
+                $q->withTrashed();   // soft-deleted rows still hold personal data
+            }
+
+            return $q->where($foreignKey ?? $model->getKeyName(), $ref->id);
         };
 
-        $name ??= (new $class)->getTable();
+        $name ??= $model->getTable();
 
         return $this->handler(
             $name,
-            export: fn (PrincipalRef $ref) => $query($ref)->get()->map->personalDataExport()->all(),
-            erase: function (PrincipalRef $ref, Closure $isHeld) use ($query) {
+            export: fn (PrincipalRef $ref) => $matches($ref) ? $query($ref)->get()->map->personalDataExport()->all() : [],
+            erase: function (PrincipalRef $ref, Closure $isHeld) use ($query, $matches, $softDeletes) {
+                if (! $matches($ref)) {
+                    return [];
+                }
                 $done = [];
                 foreach ($query($ref)->get() as $row) {
                     $resource = $row->personalDataResource();
                     if ($isHeld($resource)) {
                         continue;
                     }
-                    $row->shouldDeleteOnErasure() || $this->config->get('sahmati.erasure.mode') === 'delete'
-                        ? $row->delete()
-                        : $row->anonymisePersonalData();
+                    if ($row->shouldDeleteOnErasure() || $this->config->get('sahmati.erasure.mode') === 'delete') {
+                        $softDeletes ? $row->forceDelete() : $row->delete();
+                    } else {
+                        $row->anonymisePersonalData();
+                    }
                     $done[] = $resource;
                 }
 
@@ -101,7 +124,7 @@ class PersonalDataRegistry
 
         $done = [];
         foreach ($this->handlers as $h) {
-            array_push($done, ...($h['erase'])($ref, $isHeld));
+            array_push($done, ...array_values((array) ($h['erase'])($ref, $isHeld)));
         }
 
         return $done;

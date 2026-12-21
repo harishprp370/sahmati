@@ -22,4 +22,4 @@
 | `retention.rules_commencement` | date | `2027-05-13` | Period start floor |
 | `breach.report_hours` | int | 72 | |
 | `erasure.mode` | `anonymise` \| `delete` | `anonymise` | D-025 |
-| `tenancy.enabled` | bool | false | D-036 |
+| `tenancy.enabled` | bool | false | D-036. Reserved: not implemented in 0.x; every query must be scoped by tenant before this can be turned on. |

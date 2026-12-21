@@ -29,7 +29,7 @@ beforeEach(function () {
         $t->string('name')->nullable();
         $t->timestamps();
     });
-    Sahmati::personalData()->model(RetentionMember::class);
+    Sahmati::personalData()->model(RetentionMember::class, for: 'member');
     $this->member = RetentionMember::query()->create(['name' => 'Meera']);
     $this->ref = new PrincipalRef('member', (string) $this->member->id);
 });

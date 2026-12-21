@@ -53,10 +53,12 @@ class RetentionManager
         foreach ($pending as $state) {
             $ref = new PrincipalRef($state->principal_type, $state->principal_id);
 
-            // Wait while an erasure request is still being handled.
-            $openRequest = \Sahmati\Laravel\Models\DataRequest::query()->where($ref->columns())
-                ->where('type', 'erasure')->whereNotIn('status', ['completed', 'rejected'])->exists();
-            if ($openRequest) {
+            // Only after an erasure was actually carried out (a completed request,
+            // or the inactivity rule). Wait while a request is still open.
+            $requests = \Sahmati\Laravel\Models\DataRequest::query()->where($ref->columns())->where('type', 'erasure');
+            $open = (clone $requests)->whereNotIn('status', ['completed', 'rejected'])->exists();
+            $completed = (clone $requests)->where('status', 'completed')->exists();
+            if ($open || (! $completed && $state->notified_inactivity_at === null)) {
                 continue;
             }
 

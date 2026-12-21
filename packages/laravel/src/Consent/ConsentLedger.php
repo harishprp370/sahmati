@@ -34,6 +34,7 @@ class ConsentLedger
         private Dispatcher $events,
         private Config $config,
         private Cache $cache,
+        private \Sahmati\Laravel\Holds\HoldManager $holds,
     ) {}
 
     /**
@@ -108,6 +109,9 @@ class ConsentLedger
     public function has(Eloquent|PrincipalRef|array $principal, string $purpose): bool
     {
         $ref = PrincipalRef::from($principal);
+        if (! $this->purposes->exists($purpose)) {
+            return false;   // unknown purpose: deny rather than error
+        }
         $definition = $this->purposes->get($purpose);
         $cacheKey = "sahmati:has:{$ref->type}:{$ref->id}:{$purpose}";
 
@@ -142,8 +146,8 @@ class ConsentLedger
     {
         $state = $this->principals->state($ref);
 
-        if ($state?->restricted_at !== null) {
-            return false;   // R-2 (held purposes are handled in M3)
+        if ($state?->restricted_at !== null && ! $this->holds->coversPurpose($ref, $purpose)) {
+            return false;   // R-2: only purposes kept under a hold continue
         }
         if ($state?->is_child && $this->purposes->blockedForChildren($purpose)) {
             return false;   // C-8
