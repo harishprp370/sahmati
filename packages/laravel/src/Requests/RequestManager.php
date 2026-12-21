@@ -81,10 +81,13 @@ class RequestManager
     /** Mark as being worked on. */
     public function start(DataRequest|string $request): DataRequest
     {
-        $request = $this->find($request);
-        $request->update(['status' => 'in_progress']);
+        // Never reopen a closed request: that would let an erasure run twice.
+        return DB::transaction(function () use ($request) {
+            $fresh = $this->lockOpen($this->find($request));
+            $fresh->update(['status' => 'in_progress']);
 
-        return $request;
+            return $fresh;
+        });
     }
 
     /**

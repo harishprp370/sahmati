@@ -57,8 +57,9 @@ export class Requests {
 
   /** Mark as being worked on. */
   async start(id: string): Promise<DataRequest> {
-    await this.ctx.db.updateTable('data_requests').set({ status: 'in_progress', updated_at: iso(this.ctx.clock.now()) })
-      .where('id', '=', id).where('status', 'not in', CLOSED).execute();
+    const updated = await this.ctx.db.updateTable('data_requests').set({ status: 'in_progress', updated_at: iso(this.ctx.clock.now()) })
+      .where('id', '=', id).where('status', 'not in', CLOSED).executeTakeFirst();
+    if (Number(updated.numUpdatedRows) !== 1) throw closed(id, (await this.find(id)).status);
     return this.find(id);
   }
 

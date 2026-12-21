@@ -74,6 +74,8 @@ describe('core', () => {
     await s.requests.reject(r.id, 'unverifiable');
     expect(await s.has({ id: 3 }, 'account')).toBe(true);
     await expect(s.requests.complete(r.id)).rejects.toMatchObject({ code: 'REQUEST_CLOSED' });
+    await expect(s.requests.start(r.id)).rejects.toMatchObject({ code: 'REQUEST_CLOSED' });
+    expect((await s.requests.find(r.id)).status).toBe('rejected');
   });
 
   it('a purpose hold keeps that purpose running during a restriction (R-2)', async () => {

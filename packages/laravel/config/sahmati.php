@@ -54,11 +54,11 @@ return [
     'consent' => [
         'on_failure' => 'closed',          // closed | cache | open
         'cache_ttl_seconds' => 60,
-        'record_retention_years' => 7,
+        'record_retention_years' => 7,     // not used yet: consent records are kept until you prune them
     ],
 
     'children' => [
-        'age_threshold' => 18,
+        'age_threshold' => 18,             // not used yet: mark children with Sahmati::principals()->markChild()
     ],
 
     'requests' => [
@@ -70,7 +70,7 @@ return [
         'rules_commencement' => '2027-05-13',
         'inactivity' => [
             'enabled' => false,
-            'class' => null,               // ecommerce | gaming | social_media (Third Schedule)
+            'class' => null,               // not used yet (recorded for the future); ecommerce | gaming | social_media (Third Schedule)
             'period_days' => 1095,
             'notice_hours' => 48,
         ],

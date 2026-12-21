@@ -1,9 +1,10 @@
 {
   "id": "consent-006",
   "rules": [
+    "C-10",
     "C-3"
   ],
-  "title": "Latest action wins: grant, deny, grant",
+  "title": "Latest action wins: grant, deny (a withdrawal), grant",
   "steps": [
     {
       "op": "clock.set",
@@ -41,7 +42,7 @@
         "purpose": "marketing"
       },
       "expect": {
-        "value": "denied"
+        "value": "withdrawn"
       }
     },
     {

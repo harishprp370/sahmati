@@ -59,6 +59,11 @@ export class Consents {
   async deny(p: PrincipalLike, purpose: string, options: ConsentOptions = {}): Promise<Consent> {
     const ref = principalRef(p);
     this.assertConsentBased(purpose);
+    // C-10: saying no after saying yes is a withdrawal, so processors are told (s.6(6)).
+    if ((await this.latest(ref, purpose))?.action === 'grant') {
+      const withdrawn = await this.withdraw(ref, purpose, options);
+      if (withdrawn) return withdrawn;
+    }
     const record = await this.append(ref, purpose, 'deny', options);
     this.emit('consent.denied', ref, { purpose, notice_id: record.notice_id, record_id: record.id });
     return record;

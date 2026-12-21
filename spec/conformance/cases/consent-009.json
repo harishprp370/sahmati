@@ -1,0 +1,25 @@
+{
+  "id": "consent-009",
+  "rules": ["C-9", "C-10"],
+  "title": "Deny over a grant is recorded as a withdrawal and tells processors",
+  "steps": [
+    { "op": "clock.set", "args": { "at": "2027-06-01T10:00:00Z" } },
+    { "op": "notice.publish", "args": { "purpose_keys": ["marketing"] } },
+    { "op": "consent.grant", "args": { "principal": "u1", "purpose": "marketing" } },
+    {
+      "op": "consent.deny",
+      "args": { "principal": "u1", "purpose": "marketing" },
+      "expect": {
+        "ok": true,
+        "record": { "action": "withdraw" },
+        "events": [{ "event": "consent.withdrawn", "purpose": "marketing", "processors": ["mailer"] }]
+      }
+    },
+    { "op": "consent.state", "args": { "principal": "u1", "purpose": "marketing" }, "expect": { "value": "withdrawn" } },
+    {
+      "op": "consent.deny",
+      "args": { "principal": "u1", "purpose": "marketing" },
+      "expect": { "ok": true, "record": { "action": "deny" }, "events": ["consent.denied"] }
+    }
+  ]
+}

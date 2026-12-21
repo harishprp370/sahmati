@@ -12,11 +12,13 @@ return new class extends Migration
         return config('sahmati.table_prefix', 'sahmati_').$name;
     }
 
-    private function principal(Blueprint $table): void
+    private function principal(Blueprint $table, bool $unique = false): void
     {
         $table->string('principal_type');
         $table->string('principal_id');
-        $table->index(['principal_type', 'principal_id']);
+        $unique
+            ? $table->unique(['principal_type', 'principal_id'])
+            : $table->index(['principal_type', 'principal_id']);
     }
 
     public function up(): void
@@ -69,7 +71,7 @@ return new class extends Migration
 
         Schema::create($this->t('principal_states'), function (Blueprint $table) {
             $table->ulid('id')->primary();
-            $this->principal($table);
+            $this->principal($table, unique: true); // one state per person: a duplicate could hide a child flag
             $table->boolean('is_child')->default(false);
             $table->dateTime('restricted_at')->nullable();
             $table->dateTime('anonymised_at')->nullable();

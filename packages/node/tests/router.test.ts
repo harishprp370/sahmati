@@ -90,7 +90,7 @@ describe('sahmatiRouter (spec/http.md)', () => {
     expect(await s.has({ type: 'visitor', id: jar.split('=')[1]! }, 'marketing')).toBe(false); // not a banner purpose
 
     const rejected = await (await call('/banner', { method: 'POST', body: { choice: 'reject' }, cookie: jar })).json() as any;
-    expect(rejected.purposes[0].state).toBe('denied');
+    expect(rejected.purposes[0].state).toBe('withdrawn'); // C-10
   });
 
   it('answers access at once, downloadable only by the owner', async () => {

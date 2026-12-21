@@ -173,7 +173,7 @@ Route::get('/newsletter', ...)->middleware('sahmati.consent:marketing');   // 40
 
 - The ledger is **append-only**. Records are never updated or deleted.
 - Granting needs a published notice (`NO_PUBLISHED_NOTICE`). Legitimate-use purposes can't take consent (`NOT_CONSENT_BASED`).
-- **Fails closed**: if the consent store can't be read, `hasConsent()` returns false. Set `consent.fail_open` only if you're sure.
+- **Fails closed**: if the consent store can't be read, `hasConsent()` returns false. To change this, set `consent.on_failure` to `cache` or `open`, and only if you're sure.
 
 You don't need an Eloquent model. Anything can be a person:
 
@@ -227,7 +227,7 @@ Rows are only matched for the same kind of person, so `User 5` never touches `Ad
 
 ## Rights requests
 
-Access, correction, erasure, grievance and nomination (ss.11–14). Each request gets a due date (90 days by default, Rule 14) and a response that always includes your contact details.
+Access, correction, erasure, grievance and nomination (ss.11–14). Each request gets a due date (30 days by default; Rule 14 allows at most 90) and a response that always includes your contact details.
 
 ```php
 $req = Sahmati::requests()->open($user, 'access', identityMethod: 'session');
@@ -385,8 +385,8 @@ Each event is a Laravel event with a spec name in `::NAME` and a `toArray()` pay
 
 ```php
 // routes/console.php
-Schedule::command('sahmati:deadlines')->hourly();
-Schedule::command('sahmati:retention')->daily();
+Schedule::command('sahmati:deadlines')->hourly()->withoutOverlapping()->onOneServer();
+Schedule::command('sahmati:retention')->daily()->withoutOverlapping()->onOneServer();
 ```
 
 ## What Sahmati does not do

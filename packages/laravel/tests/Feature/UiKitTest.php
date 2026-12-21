@@ -150,8 +150,8 @@ it('serves the banner API to guests with a visitor cookie (spec/http.md)', funct
     expect($visitor)->not->toBeNull();
 
     $this->withCredentials()->withCookie('sahmati_visitor', $visitor)
-        ->postJson('/api/privacy/banner', ['choice' => 'reject'])->assertJsonPath('purposes.0.state', 'denied');
-    expect(Sahmati::consents()->state(['type' => 'visitor', 'id' => $visitor], 'marketing'))->toBe('denied');
+        ->postJson('/api/privacy/banner', ['choice' => 'reject'])->assertJsonPath('purposes.0.state', 'withdrawn'); // C-10
+    expect(Sahmati::consents()->state(['type' => 'visitor', 'id' => $visitor], 'marketing'))->toBe('withdrawn');
 
     $this->postJson('/api/privacy/banner', ['choice' => 'maybe'])->assertStatus(422);
 });

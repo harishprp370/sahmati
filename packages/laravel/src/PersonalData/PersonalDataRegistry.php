@@ -7,6 +7,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model as Eloquent;
 use InvalidArgumentException;
+use LogicException;
 use Sahmati\Laravel\Concerns\HasPersonalData;
 use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Support\PrincipalRef;
@@ -41,16 +42,26 @@ class PersonalDataRegistry
         }
 
         $model = new $class;
+        // `for:` may be a class name or a morph alias; store the morph alias either way.
+        $for = $for !== null && class_exists($for) ? (new $for)->getMorphClass() : $for;
         if ($foreignKey === null) {
             $principalType = $for ?? $model->getMorphClass();
             $this->primaryType ??= $principalType;
         } else {
-            $principalType = $for !== null && class_exists($for) ? (new $for)->getMorphClass() : $for;
+            $principalType = $for;
         }
         $softDeletes = in_array(\Illuminate\Database\Eloquent\SoftDeletes::class, class_uses_recursive($class), true);
 
         // Only rows for the same kind of principal: User 5 must never match Admin 5.
-        $matches = fn (PrincipalRef $ref) => $ref->type === ($principalType ?? $this->primaryType);
+        // Resolved at use, so a child model may be registered before its principal model.
+        $matches = function (PrincipalRef $ref) use ($principalType, $class): bool {
+            $type = $principalType ?? $this->primaryType
+                ?? throw new LogicException("Sahmati can't tell whose data {$class} holds: register the principal model first "
+                    ."(Sahmati::personalData()->model(User::class)) or pass for: when registering {$class}. "
+                    .'Without it, access and erasure requests would skip this table.');
+
+            return $ref->type === $type;
+        };
 
         $query = function (PrincipalRef $ref) use ($class, $model, $foreignKey, $softDeletes): Builder {
             $q = $class::query();

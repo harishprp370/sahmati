@@ -21,6 +21,7 @@ Each rule has an ID. Conformance cases reference these IDs.
 - **C-7** If the principal `is_child`, `grant` MUST have `actor = guardian` with a verified guardian (`verified_at` set) unless the purpose has `child_exemption`.
 - **C-8** If the principal `is_child` and the purpose is `child_blocked` without `child_exemption`, `has()` MUST return `false` and `grant` MUST fail (s.9(3)).
 - **C-9** Withdrawal MUST emit `consent.withdrawn`, listing the processors whose `purposes` include the purpose (s.6(6)).
+- **C-10** `deny` while the state is `granted` is a withdrawal: it MUST record `withdraw` (not `deny`) and emit `consent.withdrawn` as in C-9. Otherwise people who untick a box or press Reject after accepting would withdraw without processors being told (s.6(4), s.6(6)).
 
 ## Guard
 - **G-1** The guard (middleware) allows the request only if `has(purpose)` is true for the current principal.

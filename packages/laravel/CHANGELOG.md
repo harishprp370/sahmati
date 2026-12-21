@@ -6,6 +6,13 @@ All notable changes to `sahmati/laravel`. This project follows [Semantic Version
 
 First public release. Implements spec v0.1 (`spec/` in the repository) and passes all 16 conformance cases.
 
+### Fixed before release (review, phase 1)
+- Saying no after saying yes (unticking a box, Reject on the banner, `deny`) is now recorded as a withdrawal and tells processors (spec rule C-10).
+- `requests()->start()` can no longer reopen a completed or rejected request.
+- `principal_states` has a unique key on the person, so one person can't get two conflicting states.
+- A personal-data model whose owner type can't be worked out now throws on first use instead of being skipped silently during access and erasure. `for:` accepts a class name or a morph alias in every case.
+- `composer.json` now requires `laravel/framework`, which the code needs. README fixes: `consent.on_failure` (not `fail_open`), 30-day default, `withoutOverlapping()->onOneServer()` in the schedule example. Unused settings are marked as such in the config.
+
 ### Added
 - **Purposes and notices**: purposes in config, synced to the database; versioned, immutable notices checked against Rule 3.
 - **Consent**: append-only ledger linked to the notice shown; grant, deny, withdraw; `HasConsents` trait; `sahmati.consent` route middleware; fails closed.

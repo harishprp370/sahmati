@@ -73,6 +73,12 @@ class ConsentLedger
         $ref = PrincipalRef::from($principal);
         $this->assertConsentBased($purpose);
 
+        // C-10: saying no after saying yes is a withdrawal, so processors are told (s.6(6)).
+        if ($this->latest($ref, $purpose)?->action === Consent::GRANT
+            && ($withdrawn = $this->withdraw($ref, $purpose, $options)) !== null) {
+            return $withdrawn;
+        }
+
         $record = $this->append($ref, $purpose, Consent::DENY, $options);
         $this->events->dispatch(new ConsentDenied($ref, $record));
 
