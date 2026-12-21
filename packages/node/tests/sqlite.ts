@@ -1,4 +1,8 @@
-import { DatabaseSync } from 'node:sqlite';
+import { createRequire } from 'node:module';
+
+// Loaded at runtime, not imported: Vite on Node 22 doesn't know node:sqlite is a built-in
+// and refuses to bundle it when the widget tests (browser environment) start this server.
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
 import { Kysely, SqliteDialect } from 'kysely';
 
 /** Kysely on Node's built-in SQLite: no native modules to compile. */
