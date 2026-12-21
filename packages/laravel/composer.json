@@ -4,24 +4,53 @@
     "keywords": [
         "laravel",
         "dpdp",
+        "dpdp-act",
+        "dpdp-rules",
         "privacy",
         "consent",
+        "consent-management",
         "india",
-        "data-protection"
+        "data-protection",
+        "gdpr-alternative"
     ],
+    "homepage": "https://github.com/harishprp370/sahmati",
     "license": "Apache-2.0",
     "type": "library",
+    "authors": [
+        {
+            "name": "Harish N",
+            "homepage": "https://github.com/harishprp370"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/harishprp370/sahmati/issues",
+        "source": "https://github.com/harishprp370/sahmati"
+    },
     "require": {
         "php": "^8.2",
+        "guzzlehttp/guzzle": "^7.8",
+        "illuminate/bus": "^11.0|^12.0|^13.0",
+        "illuminate/console": "^11.0|^12.0|^13.0",
         "illuminate/contracts": "^11.0|^12.0|^13.0",
         "illuminate/database": "^11.0|^12.0|^13.0",
+        "illuminate/encryption": "^11.0|^12.0|^13.0",
+        "illuminate/filesystem": "^11.0|^12.0|^13.0",
+        "illuminate/http": "^11.0|^12.0|^13.0",
+        "illuminate/queue": "^11.0|^12.0|^13.0",
+        "illuminate/routing": "^11.0|^12.0|^13.0",
         "illuminate/support": "^11.0|^12.0|^13.0",
+        "illuminate/view": "^11.0|^12.0|^13.0",
         "spatie/laravel-package-tools": "^1.16"
     },
     "require-dev": {
         "orchestra/testbench": "^9.0|^10.0|^11.0",
         "pestphp/pest": "^3.0|^4.0",
         "pestphp/pest-plugin-laravel": "^3.0|^4.0"
+    },
+    "suggest": {
+        "league/flysystem-aws-s3-v3": "Files on AWS S3, Cloudflare R2 or MinIO as a personal data source",
+        "spatie/laravel-google-cloud-storage": "Files on Google Cloud Storage as a personal data source",
+        "azure-oss/storage-blob-laravel": "Files on Azure Blob Storage as a personal data source"
     },
     "autoload": {
         "psr-4": {
@@ -53,11 +82,5 @@
         }
     },
     "minimum-stability": "stable",
-    "prefer-stable": true,
-    "suggest": {
-        "league/flysystem-aws-s3-v3": "Files on AWS S3, Cloudflare R2 or MinIO as a personal data source",
-        "spatie/laravel-google-cloud-storage": "Files on Google Cloud Storage as a personal data source",
-        "azure-oss/storage-blob-laravel": "Files on Azure Blob Storage as a personal data source",
-        "guzzlehttp/guzzle": "HTTP data sources and processor webhooks (included with Laravel)"
-    }
+    "prefer-stable": true
 }

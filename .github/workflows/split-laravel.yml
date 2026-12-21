@@ -1,0 +1,47 @@
+name: Publish sahmati/laravel to its read-only repo
+
+# Packagist needs composer.json at the repo root, so packages/laravel is mirrored to its own
+# repository (e.g. harishprp370/sahmati-laravel) and Packagist watches that one.
+#
+# One-time setup:
+#   1. Create an empty repo for the mirror on GitHub.
+#   2. Create a fine-grained token with "Contents: read and write" on that repo only.
+#   3. In this repo: Settings > Secrets and variables > Actions
+#        secret   SPLIT_TOKEN  = the token
+#        variable LARAVEL_SPLIT_REPO = owner/name of the mirror (e.g. harishprp370/sahmati-laravel)
+#
+# Runs on pushes to main and on tags like laravel-v0.1.0 (the tag is copied as v0.1.0).
+
+on:
+  push:
+    branches: [main]
+    tags: ['laravel-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  split:
+    if: vars.LARAVEL_SPLIT_REPO != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Split packages/laravel
+        run: git subtree split --prefix=packages/laravel -b split-laravel
+
+      - name: Push branch and tag to the mirror
+        env:
+          TOKEN: ${{ secrets.SPLIT_TOKEN }}
+          REPO: ${{ vars.LARAVEL_SPLIT_REPO }}
+        run: |
+          remote="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          git push "$remote" split-laravel:main --force
+          if [[ "$GITHUB_REF" == refs/tags/laravel-v* ]]; then
+            version="${GITHUB_REF#refs/tags/laravel-}"
+            git tag "$version" split-laravel
+            git push "$remote" "refs/tags/$version"
+          fi

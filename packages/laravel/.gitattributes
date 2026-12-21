@@ -1,0 +1,5 @@
+# Left out of the package users download
+/tests              export-ignore
+/phpunit.xml        export-ignore
+/.gitattributes     export-ignore
+/.gitignore         export-ignore

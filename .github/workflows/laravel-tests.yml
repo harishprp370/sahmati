@@ -1,0 +1,50 @@
+name: Laravel package tests
+
+on:
+  push:
+    branches: [main]
+    paths: ['packages/laravel/**', 'spec/**', '.github/workflows/laravel-tests.yml']
+  pull_request:
+    paths: ['packages/laravel/**', 'spec/**', '.github/workflows/laravel-tests.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: PHP ${{ matrix.php }} · Laravel ${{ matrix.laravel }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4']
+        laravel: ['11', '12', '13']
+        include:
+          - laravel: '11'
+            testbench: '9'
+          - laravel: '12'
+            testbench: '10'
+          - laravel: '13'
+            testbench: '11'
+        exclude:
+          - php: '8.2'
+            laravel: '13'
+    defaults:
+      run:
+        working-directory: packages/laravel
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, pdo_sqlite, sqlite3, intl
+          coverage: none
+
+      - name: Install dependencies
+        run: |
+          composer require "illuminate/support:^${{ matrix.laravel }}.0" "orchestra/testbench:^${{ matrix.testbench }}.0" --no-update --no-interaction
+          composer update --prefer-dist --no-interaction --no-progress
+
+      - name: Run tests (incl. spec conformance cases)
+        run: vendor/bin/pest
