@@ -2,7 +2,7 @@
 
 All notable changes to `sahmati/laravel`. This project follows [Semantic Versioning](https://semver.org); before 1.0, minor versions may include breaking changes.
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-21
 
 First public release. Implements spec v0.1 (`spec/` in the repository) and passes all 17 conformance cases.
 
