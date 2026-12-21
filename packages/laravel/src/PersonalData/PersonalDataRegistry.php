@@ -7,7 +7,9 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model as Eloquent;
 use InvalidArgumentException;
+use Illuminate\Support\Str;
 use LogicException;
+use Sahmati\Laravel\Models\Erasure;
 use Sahmati\Laravel\Concerns\HasPersonalData;
 use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Support\PrincipalRef;
@@ -151,7 +153,9 @@ class PersonalDataRegistry
      * Custom data source (an API, a file store, ...).
      *
      * @param  Closure(PrincipalRef): array  $export
-     * @param  Closure(PrincipalRef, Closure(string): bool): list<string>  $erase  returns resources erased
+     * @param  Closure(PrincipalRef, Closure(string): bool): list<string>  $erase  returns resources erased.
+     *         Call the second argument for each resource and skip it when it returns true
+     *         (held, or already erased). Must be safe to run again after a failure.
      */
     public function handler(string $name, Closure $export, Closure $erase): self
     {
@@ -172,22 +176,58 @@ class PersonalDataRegistry
     }
 
     /**
-     * Erase everything not under an active hold.
+     * Erase everything not held and not erased before (H-6), source by source.
+     * Throws on the first source that fails; sources already done stay recorded.
      *
-     * @return list<string> resources erased
+     * @return list<string> resources newly erased
      */
-    public function erase(PrincipalRef $ref): array
+    public function erase(PrincipalRef $ref, ?string $requestId = null): array
     {
-        $isHeld = fn (string $resource) => $this->holds->isHeld($ref, $resource);
-
-        // Processors need to know who to erase; capture that before it's gone.
-        app(\Sahmati\Laravel\Processors\ProcessorNotifier::class)->capture($ref);
-
         $done = [];
-        foreach ($this->handlers as $h) {
-            array_push($done, ...array_values((array) ($h['erase'])($ref, $isHeld)));
+        foreach ($this->names() as $name) {
+            array_push($done, ...$this->eraseSource($name, $ref, $requestId));
         }
 
         return $done;
+    }
+
+    /**
+     * Run one source's erase handler. Resources that are held or already erased are skipped
+     * (the handler sees them as held); each resource it erases is recorded so it is never
+     * erased, or reported, again. Safe to retry after a failure.
+     *
+     * @return list<string> resources newly erased
+     */
+    public function eraseSource(string $name, PrincipalRef $ref, ?string $requestId = null): array
+    {
+        $handler = $this->handlers[$name] ?? throw new InvalidArgumentException("Unknown personal data source '{$name}'.");
+        $erased = Erasure::query()->where($ref->columns())->pluck('resource_hash')->flip();
+        $skip = fn (string $resource) => isset($erased[hash('sha256', $resource)]) || $this->holds->isHeld($ref, $resource);
+
+        $new = [];
+        foreach ((array) ($handler['erase'])($ref, $skip) as $resource) {
+            $resource = (string) $resource;
+            $inserted = Erasure::query()->insertOrIgnore($ref->columns() + [
+                'id' => (string) Str::ulid(),
+                'source' => $name,
+                'resource' => $resource,
+                'resource_hash' => hash('sha256', $resource),
+                'request_id' => $requestId,
+                'erased_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            if ($inserted > 0) {
+                $new[] = $resource;
+            }
+        }
+
+        return $new;
+    }
+
+    /** Has anything been erased for this person yet? */
+    public function hasErased(PrincipalRef $ref): bool
+    {
+        return Erasure::query()->where($ref->columns())->exists();
     }
 }

@@ -2,7 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
-First release. Implements spec 0.1.0 and passes all 16 conformance cases.
+First release. Implements spec 0.1.0 and passes all 17 conformance cases.
 
 - Consent ledger (append-only, linked to the notice shown), children and guardians, legitimate uses.
 - Versioned notices with Rule 3 checks; re-notice campaigns that reach each person once.
@@ -13,6 +13,11 @@ First release. Implements spec 0.1.0 and passes all 16 conformance cases.
 - Express middleware: `requireConsent`, `trackActivity`.
 - `sahmatiRouter()`: the JSON API from spec/http.md (overview, consents, history, requests, notice, banner with a visitor cookie), used by `@sahmati/widgets`.
 - Works with any Kysely dialect (Postgres, MySQL, SQLite, SQL Server). Node 22+.
+
+### Fixed before release (review, phases 1–2)
+
+- `deny` over a grant is a withdrawal (C-10); `start()` can't reopen a closed request; one principal state per person.
+- Each item is erased once (H-6), recorded in a new `erasures` table; retention runs no longer repeat erasures or events. Erasure runs source by source outside any transaction, saves progress on the request (new `progress` column), and retries only failed sources. The erase callback's second argument is now `skip` (held or already erased). One failing source no longer stops the retention job; the error goes to `events.onError`.
 
 ### Known limitations
 

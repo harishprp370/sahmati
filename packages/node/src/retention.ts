@@ -38,9 +38,18 @@ export class Retention {
       const completed = statuses.includes('completed');
       if (open || (!completed && !state.notified_inactivity_at)) continue;
 
-      const erased = await this.personalData.erase(ref);
+      // Erase-once (H-6): only items released since, never repeated. One failing source must not
+      // stop the job for everyone; it is retried on the next run.
+      let erased: string[];
+      try {
+        erased = await this.personalData.erase(ref);
+      } catch (error) {
+        this.ctx.events.reportError(error);
+        continue;
+      }
       if (erased.length) {
-        this.ctx.events.emit({ event: 'principal.erased', at: iso(this.ctx.clock.now()), principal: ref, items: erased, processors: Object.keys(this.ctx.config.processors) });
+        // Processors were told at the first erasure.
+        this.ctx.events.emit({ event: 'principal.erased', at: iso(this.ctx.clock.now()), principal: ref, items: erased, processors: [] });
         count++;
       }
       if ((await this.holds.active(ref)).length === 0) await this.principals.set(ref, { anonymised_at: this.ctx.clock.now() });
@@ -103,7 +112,13 @@ export class Retention {
       if (now < eraseAt || now < earliest) continue;
       const ref = refOf(state);
       await this.principals.set(ref, { restricted_at: now });
-      const erased = await this.personalData.erase(ref);
+      await this.personalData.runBeforeErase(ref);
+      let erased: string[] = [];
+      try {
+        erased = await this.personalData.erase(ref);
+      } catch (error) {
+        this.ctx.events.reportError(error);   // the rest is erased by eraseReleased() on a later run
+      }
       this.ctx.events.emit({ event: 'principal.erased', at: iso(now), principal: ref, items: erased, processors: Object.keys(this.ctx.config.processors) });
       if ((await this.holds.active(ref)).length === 0) await this.principals.set(ref, { anonymised_at: now });
       count++;

@@ -68,7 +68,7 @@ export class Sahmati {
     this.holds = new Holds(this.ctx);
     this.logs = new Logs(this.ctx, this.holds);
     this.consents = new Consents(this.ctx, this.purposes, this.notices, this.principals, this.holds);
-    this.personalData = new PersonalData(this.holds);
+    this.personalData = new PersonalData(this.ctx, this.holds);
     this.requests = new Requests(this.ctx, this.principals, this.personalData, this.holds, this.logs, this.consents, this.purposes,
       options.encryptionKey ? new Cipher(options.encryptionKey) : null);
     this.breaches = new Breaches(this.ctx);

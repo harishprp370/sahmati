@@ -10,6 +10,13 @@
         <h1>{{ ucfirst($r->type) }} request</h1>
         <p class="s-muted">{{ class_basename($r->principal_type) }} #{{ $r->principal_id }} · opened {{ $r->created_at->toDayDateTimeString() }} · due {{ $r->due_at->toFormattedDateString() }} · identity checked by: {{ $r->identity_method }}</p>
         <p><span class="s-pill">{{ str_replace('_', ' ', $r->status) }}</span></p>
+        @if (! empty($r->progress['sources']))
+            <p class="s-muted">Erasure progress:
+                @foreach ($r->progress['sources'] as $source => $p)
+                    <span class="s-pill">{{ $source }}: {{ $p['status'] }}</span>@if (($p['status'] ?? '') === 'failed') <span>{{ $p['error'] ?? '' }}</span>@endif
+                @endforeach
+            </p>
+        @endif
         @if ($r->details)
             <h2>Details from the person</h2>
             <dl>@foreach ($r->details as $k => $v)<dt class="s-muted">{{ $k }}</dt><dd style="margin:0 0 8px">{{ is_array($v) ? json_encode($v) : $v }}</dd>@endforeach</dl>

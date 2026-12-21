@@ -4,7 +4,7 @@ All notable changes to `sahmati/laravel`. This project follows [Semantic Version
 
 ## [0.1.0] - unreleased
 
-First public release. Implements spec v0.1 (`spec/` in the repository) and passes all 16 conformance cases.
+First public release. Implements spec v0.1 (`spec/` in the repository) and passes all 17 conformance cases.
 
 ### Fixed before release (review, phase 1)
 - Saying no after saying yes (unticking a box, Reject on the banner, `deny`) is now recorded as a withdrawal and tells processors (spec rule C-10).
@@ -12,6 +12,12 @@ First public release. Implements spec v0.1 (`spec/` in the repository) and passe
 - `principal_states` has a unique key on the person, so one person can't get two conflicting states.
 - A personal-data model whose owner type can't be worked out now throws on first use instead of being skipped silently during access and erasure. `for:` accepts a class name or a morph alias in every case.
 - `composer.json` now requires `laravel/framework`, which the code needs. README fixes: `consent.on_failure` (not `fail_open`), 30-day default, `withoutOverlapping()->onOneServer()` in the schedule example. Unused settings are marked as such in the config.
+
+### Fixed before release (review, phase 2)
+- Each item is erased once (spec H-6). A new `sahmati_erasures` table records what was erased; the daily retention job no longer re-runs erase handlers, re-sends `PrincipalErased` or re-notifies processors every day for people with a long hold. When a hold ends, the event lists only the newly erased items.
+- Erasure runs as a queued, retryable `RunErasure` job, source by source and outside any transaction, so an HTTP or file failure can't leave the database and the outside world out of step. Each source's result is saved on the request (new `progress` column, shown in the admin screen); a failed request stays `in_progress` and only the failed sources run again. Identifiers for processors are captured once, before anything is erased, and kept (encrypted) for retries.
+- One failing source no longer stops the retention job for everyone else.
+- Access exports are built before the request row is locked.
 
 ### Added
 - **Purposes and notices**: purposes in config, synced to the database; versioned, immutable notices checked against Rule 3.

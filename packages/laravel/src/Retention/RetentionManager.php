@@ -62,10 +62,17 @@ class RetentionManager
                 continue;
             }
 
-            $erased = $this->personalData->erase($ref);
+            // Erase-once (H-6): only resources whose hold has ended since and that weren't erased yet.
+            try {
+                $erased = $this->personalData->erase($ref);
+            } catch (\Throwable $e) {
+                report($e);   // one failing source must not stop the job for everyone; retried next run
+                continue;
+            }
 
             if ($erased !== []) {
-                $this->events->dispatch(new PrincipalErased($ref, $erased, $this->allProcessors()));
+                // Processors were told at the first erasure; this only reports newly released items.
+                $this->events->dispatch(new PrincipalErased($ref, $erased, []));
                 $count++;
             }
             if ($this->holds->active($ref)->isEmpty()) {
@@ -152,7 +159,14 @@ class RetentionManager
             if (now()->gte($eraseAt) && now()->gte($earliest)) {
                 $ref = new PrincipalRef($state->principal_type, $state->principal_id);
                 $state->update(['restricted_at' => now()]);
-                $erased = $this->personalData->erase($ref);
+                app(\Sahmati\Laravel\Processors\ProcessorNotifier::class)->capture($ref);   // before the data is gone
+                try {
+                    $erased = $this->personalData->erase($ref);
+                } catch (\Throwable $e) {
+                    report($e);   // what's left is erased by eraseReleased() on a later run
+                    $erased = [];
+                }
+                // Processors are told even if one of our own sources failed: their copy is separate.
                 $this->events->dispatch(new PrincipalErased($ref, $erased, $this->allProcessors()));
                 if ($this->holds->active($ref)->isEmpty()) {
                     $state->update(['anonymised_at' => now()]);

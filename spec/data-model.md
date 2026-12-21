@@ -133,6 +133,9 @@ principal ref, `recipient_id` (processor or other fiduciary), `recipient_kind` (
 ## Re-notice campaign (s.5(2))
 `notice_id`, `audience` (description), `created_at`; deliveries: principal ref, `channel`, `sent_at`, `acknowledged_at`.
 
+## Erasure
+Principal ref, `resource`, `source` (the erase handler's name), `request_id` (nullable), `erased_at`. Unique per (principal, resource). Lets erasure run once per resource (H-6).
+
 ## Marker
 `key` (unique), `at`. Records one-time job actions so they are not repeated (e.g. `retention.due` per withdrawal).
 

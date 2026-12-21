@@ -34,7 +34,8 @@ Each rule has an ID. Conformance cases reference these IDs.
 - **R-3** Completing an `erasure` request:
   - items covered by active holds are kept; the response lists the holds (kind, law_ref, until);
   - everything else is anonymised via the app's registered erase handlers (D-025); hard delete only if the model opts in;
-  - emits `request.completed` and `principal.erased` (with processors to notify, s.8(7)(b)).
+  - emits `request.completed` and `principal.erased` (with processors to notify, s.8(7)(b));
+  - external erasures (files, HTTP) MUST NOT run inside a database transaction. Each source's outcome is recorded on the request, the request is `completed` only when every source has succeeded, and a failed source can be retried without repeating the others. Until then the request stays open (`in_progress`) and the principal stays restricted.
 - **R-4** An `access` request export MUST contain: personal data from registered export handlers, the processing summary (purposes + consent history), and the sharing log (s.11(1)).
 - **R-5** Every response (completed or rejected) MUST include the contact from config (Rule 9).
 - **R-6** A request may be rejected only with a `rejected_reason`.
@@ -45,6 +46,7 @@ Each rule has an ID. Conformance cases reference these IDs.
 - **H-1** Every processing log entry creates or extends a `rule_8_3` hold for that principal until `at + 365 days`.
 - **H-2** A hold with `until` in the past is inactive.
 - **H-3** The retention job erases items of a restricted principal once no active hold covers them, and marks the principal anonymised when no hold is left. It waits while an erasure request is still open.
+- **H-6** Each resource is erased at most once per principal. Erased resources are recorded (Erasure), and erase handlers skip them as if held. Later runs that erase nothing new emit nothing. When a later run erases newly released items, `principal.erased` lists only those items, with an empty `processors` list: processors were told at the first erasure.
 - **H-4** Purpose retention: when consent for a purpose is withdrawn (and not granted again), `retention.due` fires once after `retention_days` (0 if null). The app erases data used only for that purpose, unless held.
 - **H-5** Inactivity (only if `retention.inactivity.enabled`): when `now >= last_activity_at + period - 48h` and no notice sent, emit `principal.inactivity_notice`; when `now >= last_activity_at + period` and still inactive, treat as erasure for non-exempt purposes, but never earlier than `notice_hours` after the notice was actually sent (a late notice delays erasure). Any activity resets both (Rule 8). Period start is the latest of `last_activity_at` and the Rules' commencement date (13 May 2027 for Rule 8).
 

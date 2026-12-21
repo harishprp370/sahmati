@@ -236,6 +236,7 @@ $req->response;    // all personal data, consents, and who it was shared with (s
 
 $req = Sahmati::requests()->open($user, 'erasure', identityMethod: 'otp');
 Sahmati::requests()->complete($req);   // erases what isn't held, lists what is kept and why
+                                       // (runs as the RunErasure job: on a real queue it finishes in the background)
 
 Sahmati::requests()->reject($req, 'frivolous', 'Reason shown to the person');   // a reason is required
 ```
@@ -328,7 +329,9 @@ Sahmati::personalData()->http('crm',
 );
 ```
 
-If the erase call fails, the whole erasure fails and the request stays open, so nothing is reported as erased when it wasn't.
+Erasure runs source by source (your models, files, each HTTP API), outside any database transaction, as the queued `RunErasure` job. Each source's result is saved on the request (`$request->progress`, also shown on the admin screen). If a source fails, the request stays `in_progress`, the person stays restricted, and the job retries; pressing Complete again also retries, and only the failed sources run. The request is completed, and processors told, only when every source has succeeded.
+
+Each item is erased once (spec H-6). Sahmati records what it erased in `sahmati_erasures`, so the daily retention job never repeats an erasure or sends the same `PrincipalErased` again. When a hold ends later, the event lists only the newly erased items.
 
 ### Telling processors automatically (s.6(6), s.8(7)(b))
 

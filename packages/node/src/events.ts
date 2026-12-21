@@ -42,7 +42,8 @@ export class Events {
     return () => this.emitter.off(name, listener);
   }
 
-  onError(listener: (error: unknown, event: SahmatiEvent) => void): void {
+  /** Errors from listeners, and from background jobs (then `event` is null). */
+  onError(listener: (error: unknown, event: SahmatiEvent | null) => void): void {
     this.emitter.on('listener-error', listener);
   }
 
@@ -61,11 +62,16 @@ export class Events {
     }
   }
 
-  private fail(error: unknown, event: SahmatiEvent): void {
+  /** Report an error a job caught and carried on past (e.g. one failing erase source). */
+  reportError(error: unknown): void {
+    this.fail(error, null);
+  }
+
+  private fail(error: unknown, event: SahmatiEvent | null): void {
     if (this.emitter.listenerCount('listener-error') > 0) {
       this.emitter.emit('listener-error', error, event);
     } else {
-      console.error(`[sahmati] listener for ${event.event} failed:`, error);
+      console.error(event ? `[sahmati] listener for ${event.event} failed:` : '[sahmati] job error:', error);
     }
   }
 }

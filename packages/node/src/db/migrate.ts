@@ -104,6 +104,7 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('rejected_reason', 'varchar(32)')
     .addColumn('rejected_note', text)
     .addColumn('response', text)
+    .addColumn('progress', text)
     .addColumn('overdue_notified_at', TS)
     .addColumn('completed_at', TS)
     .execute();
@@ -174,6 +175,17 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('acknowledged_at', TS)
     .execute();
   await index('notice_deliveries_once', 'notice_deliveries', ['notice_id', 'principal_type', 'principal_id'], true);
+
+  // What has been erased, so each resource is erased once (H-6).
+  await principal(base(table('erasures')))
+    .addColumn('source', 'varchar(191)', (c) => c.notNull())
+    .addColumn('resource', text, (c) => c.notNull())
+    .addColumn('resource_hash', 'varchar(64)', (c) => c.notNull())
+    .addColumn('request_id', 'varchar(26)')
+    .addColumn('erased_at', TS, (c) => c.notNull())
+    .execute();
+  await index('erasures_once', 'erasures', ['principal_type', 'principal_id', 'resource_hash'], true);
+  await index('erasures_request', 'erasures', ['request_id']);
 
   await base(table('markers'))
     .addColumn('key', 'varchar(191)', (c) => c.notNull().unique())

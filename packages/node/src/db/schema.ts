@@ -38,7 +38,7 @@ export interface NomineeTable extends Base, Principal {
 }
 export interface DataRequestTable extends Base, Principal {
   type: string; status: string; actor: string; identity_method: string; details: string | null; due_at: string;
-  rejected_reason: string | null; rejected_note: string | null; response: string | null;
+  rejected_reason: string | null; rejected_note: string | null; response: string | null; progress: string | null;
   overdue_notified_at: string | null; completed_at: string | null;
 }
 export interface HoldTable extends Base, Principal {
@@ -63,6 +63,9 @@ export interface BreachNotificationTable extends Base, Principal {
 export interface NoticeDeliveryTable extends Base, Principal {
   notice_id: string; channel: string; sent_at: string; acknowledged_at: string | null;
 }
+export interface ErasureTable extends Base, Principal {
+  source: string; resource: string; resource_hash: string; request_id: string | null; erased_at: string;
+}
 export interface MarkerTable extends Base {
   key: string; at: string;
 }
@@ -82,6 +85,7 @@ export interface SahmatiDatabase {
   breach_notifications: BreachNotificationTable;
   notice_deliveries: NoticeDeliveryTable;
   markers: MarkerTable;
+  erasures: ErasureTable;
 }
 
 // Unused import guard for Generated (kept for future auto columns).

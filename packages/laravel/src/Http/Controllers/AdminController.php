@@ -49,12 +49,19 @@ class AdminController extends Controller
     {
         $data = $request->validate(['message' => 'nullable|string|max:2000']);
         try {
-            $requests->complete($id, array_filter(['message' => $data['message'] ?? null]));
+            $done = $requests->complete($id, array_filter(['message' => $data['message'] ?? null]));
         } catch (SahmatiException|\InvalidArgumentException $e) {
             return back()->with('sahmati.error', $e->getMessage());
+        } catch (\Throwable $e) {
+            // An erasure source failed: the request stays in progress and shows which one.
+            report($e);
+
+            return back()->with('sahmati.error', 'Erasure is not finished: '.$e->getMessage().' Press Complete again to retry the failed part.');
         }
 
-        return back()->with('sahmati.status', 'Request completed.');
+        return back()->with('sahmati.status', $done->status === 'completed'
+            ? 'Request completed.'
+            : 'Erasure started. It finishes in the background; this page shows its progress.');
     }
 
     public function rejectRequest(Request $request, string $id, RequestManager $requests)

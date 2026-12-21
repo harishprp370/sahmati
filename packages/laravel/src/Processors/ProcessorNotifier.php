@@ -40,14 +40,28 @@ class ProcessorNotifier
         return $this;
     }
 
-    /** Remember identifiers before the data is erased. */
-    public function capture(PrincipalRef $ref): void
+    /**
+     * Remember identifiers before the data is erased.
+     *
+     * @return array<string, array> processor key => identifiers (store these to survive a retry)
+     */
+    public function capture(PrincipalRef $ref): array
     {
-        if ($this->identify === null) {
-            return;
+        $ids = [];
+        if ($this->identify !== null) {
+            foreach ($this->configured() as $key => $processor) {
+                $ids[$key] = $this->captured["{$ref->type}|{$ref->id}|{$key}"] ??= (array) ($this->identify)($ref, $key);
+            }
         }
-        foreach ($this->configured() as $key => $processor) {
-            $this->captured["{$ref->type}|{$ref->id}|{$key}"] ??= (array) ($this->identify)($ref, $key);
+
+        return $ids;
+    }
+
+    /** Put back identifiers captured earlier (e.g. by a previous attempt of an erasure job). */
+    public function restore(PrincipalRef $ref, array $ids): void
+    {
+        foreach ($ids as $key => $values) {
+            $this->captured["{$ref->type}|{$ref->id}|{$key}"] = (array) $values;
         }
     }
 

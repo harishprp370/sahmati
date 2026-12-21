@@ -99,13 +99,16 @@ Sahmati can only export or erase data it knows about, so register where your dat
 sahmati.personalData.register('users', {
   principalType: 'user',
   export: (ref) => db.selectFrom('users').select(['name', 'email']).where('id', '=', ref.id).execute(),
-  erase: async (ref, isHeld) => {
-    if (await isHeld(`users/${ref.id}`)) return [];
+  // skip() is true for items under a hold or already erased: leave those alone.
+  erase: async (ref, skip) => {
+    if (await skip(`users/${ref.id}`)) return [];
     await db.updateTable('users').set({ name: 'Deleted user', email: null }).where('id', '=', ref.id).execute();
     return [`users/${ref.id}`];
   },
 });
 ```
+
+Erasure runs each source in turn, outside any transaction, and saves each one's result on the request (`request.progress`). If one throws, `complete()` rethrows, the request stays `in_progress` and the person stays restricted. Call `complete()` again (from a retry job, say) and only the failed sources run. Each item is erased once and recorded in `sahmati_erasures`, so later retention runs never erase or report it twice. Use `sahmati.personalData.onBeforeErase()` to note what processors need to find the person; it runs once, before the first erasure.
 
 Request types are `access`, `correction`, `completion`, `update`, `erasure`, `grievance` and `nomination`. Access and erasure are carried out by `complete()`. For the other types, make the change in your app first, then call `complete()`.
 

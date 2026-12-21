@@ -6,6 +6,10 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Model as Eloquent;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Sahmati\Laravel\Models\Erasure;
+use Sahmati\Laravel\Processors\ProcessorNotifier;
+use Throwable;
 use InvalidArgumentException;
 use Sahmati\Laravel\Consent\ConsentLedger;
 use Sahmati\Laravel\Events\PrincipalErased;
@@ -97,34 +101,130 @@ class RequestManager
     public function complete(DataRequest|string $request, array $response = []): DataRequest
     {
         $request = $this->find($request);
+        if ($request->isClosed()) {
+            throw SahmatiException::make(SahmatiException::REQUEST_CLOSED, "Request {$request->id} is already {$request->status}.");
+        }
+        if ($request->type === 'erasure') {
+            return $this->startErasure($request, $response);
+        }
+
         $ref = new PrincipalRef($request->principal_type, $request->principal_id);
-        $holds = [];
-        $erased = null;
+        // Build the export before taking the row lock: it may call other systems over HTTP.
+        if ($request->type === 'access') {
+            $response['export'] = $this->export($ref);
+        }
 
-        DB::transaction(function () use (&$request, $ref, &$response, &$holds, &$erased) {
+        DB::transaction(function () use (&$request, $ref, $response) {
             $request = $this->lockOpen($request);
-
-            match ($request->type) {
-                'access' => $response['export'] = $this->export($ref),
-                'erasure' => [$erased, $holds] = $this->erase($ref, $response),
-                'nomination' => $this->addNominee($ref, $request->details ?? []),
-                default => null,
-            };
-
+            if ($request->type === 'nomination') {
+                $this->addNominee($ref, $request->details ?? []);
+            }
             $request->update([
                 'status' => 'completed',
-                'response' => $this->withContact($response + ($holds ? ['holds' => $holds] : [])),
+                'response' => $this->withContact($response),
                 'completed_at' => now(),
             ]);
         });
 
-        // Events go out only after the data is committed (processors may act on them).
-        if ($erased !== null) {
-            $this->events->dispatch(new PrincipalErased($ref, $erased, $this->allProcessors()));
-        }
-        $this->events->dispatch(new RequestCompleted($ref, $request, $holds));
+        $this->events->dispatch(new RequestCompleted($ref, $request, []));
 
         return $request;
+    }
+
+    /**
+     * Erasure: mark the request in progress and hand it to the RunErasure job. On the sync
+     * queue it finishes before this returns; on a real queue it completes in the background.
+     * Calling complete() again on a stuck request retries only the sources that failed.
+     */
+    private function startErasure(DataRequest $request, array $response): DataRequest
+    {
+        DB::transaction(function () use (&$request, $response) {
+            $request = $this->lockOpen($request);
+            $progress = $request->progress ?? [];
+            $progress['response'] = $response + ($progress['response'] ?? []);
+            $progress['sources'] ??= [];
+            $request->update(['status' => 'in_progress', 'progress' => $progress]);
+        });
+
+        RunErasure::dispatch($request->id);
+
+        return $request->fresh();
+    }
+
+    /** Body of the RunErasure job. */
+    public function runErasure(string $requestId): void
+    {
+        $request = $this->find($requestId);
+        if ($request->isClosed()) {
+            return;
+        }
+        $ref = new PrincipalRef($request->principal_type, $request->principal_id);
+        $notifier = app(ProcessorNotifier::class);
+        $progress = $request->progress ?? ['sources' => []];
+
+        // Processors need to know who to erase. Capture that once, before anything is erased,
+        // and keep it (encrypted) so a retry doesn't read it from data that's already anonymised.
+        if (! array_key_exists('identifiers', $progress)) {
+            $progress['identifiers'] = $notifier->capture($ref);
+            $request->update(['progress' => $progress]);
+        } else {
+            $notifier->restore($ref, (array) $progress['identifiers']);
+        }
+
+        $failure = null;
+        foreach ($this->personalData->names() as $name) {
+            if (($progress['sources'][$name]['status'] ?? null) === 'done') {
+                continue;
+            }
+            try {
+                $this->personalData->eraseSource($name, $ref, $request->id);
+                $progress['sources'][$name] = ['status' => 'done', 'at' => now()->toIso8601ZuluString()];
+            } catch (Throwable $e) {
+                $progress['sources'][$name] = ['status' => 'failed', 'error' => Str::limit($e->getMessage(), 500), 'at' => now()->toIso8601ZuluString()];
+                $failure ??= $e;
+            }
+            $request->update(['progress' => $progress]);   // outside any transaction: progress survives a crash
+        }
+
+        if ($failure !== null) {
+            throw $failure;   // the queue retries; finished sources are skipped next time
+        }
+
+        try {
+            $this->finishErasure($request, $ref, $progress);
+        } catch (SahmatiException $e) {
+            if ($e->errorCode !== SahmatiException::REQUEST_CLOSED) {
+                throw $e;
+            }
+            // Another worker finished it first.
+        }
+    }
+
+    private function finishErasure(DataRequest $request, PrincipalRef $ref, array $progress): void
+    {
+        $erased = Erasure::query()->where('request_id', $request->id)->orderBy('id')->pluck('resource')->all();
+        $holds = [];
+
+        DB::transaction(function () use (&$request, $ref, $progress, $erased, &$holds) {
+            $request = $this->lockOpen($request);
+            $active = $this->holds->active($ref);
+            if ($active->isEmpty()) {
+                $this->principals->set($ref, ['anonymised_at' => now()]);
+            }
+            $this->wipeExports($ref);
+            $holds = $this->holds->describe($active);
+
+            $request->update([
+                'status' => 'completed',
+                'response' => $this->withContact(($progress['response'] ?? []) + ['erased' => $erased] + ($holds ? ['holds' => $holds] : [])),
+                'completed_at' => now(),
+                'progress' => ['sources' => $progress['sources'] ?? []],   // identifiers are no longer needed
+            ]);
+        });
+
+        // Events go out only after the data is committed (processors may act on them).
+        $this->events->dispatch(new PrincipalErased($ref, $erased, $this->allProcessors()));
+        $this->events->dispatch(new RequestCompleted($ref, $request, $holds));
     }
 
     /** Reject with a reason (R-6, s.15). */
@@ -242,23 +342,11 @@ class RequestManager
         return $request instanceof DataRequest ? $request : DataRequest::query()->findOrFail($request);
     }
 
-    /** @return array{0: list<string>, 1: list<array>} erased resources, holds kept */
-    private function erase(PrincipalRef $ref, array &$response): array
+    /** Earlier access exports hold copies of the data: wipe them too. */
+    private function wipeExports(PrincipalRef $ref): void
     {
-        $erased = $this->personalData->erase($ref);
-        $active = $this->holds->active($ref);
-
-        if ($active->isEmpty()) {
-            $this->principals->set($ref, ['anonymised_at' => now()]);
-        }
-
-        // Earlier access exports hold copies of the data: wipe them too.
         DataRequest::query()->where($ref->columns())->where('type', 'access')->whereNotNull('response')
             ->get()->each(fn (DataRequest $r) => $r->update(['response' => ['contact' => $r->response['contact'] ?? null, 'export' => 'erased']]));
-
-        $response['erased'] = $erased;
-
-        return [$erased, $this->holds->describe($active)];
     }
 
     private function addNominee(PrincipalRef $ref, array $details): void

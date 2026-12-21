@@ -28,12 +28,14 @@ export const guardian = (r: Selectable<T.GuardianTable>): Guardian => dates({ ..
 export type Nominee = Selectable<T.NomineeTable>;
 export const nominee = (r: Selectable<T.NomineeTable>): Nominee => dates({ ...r }, [...BASE, 'added_at', 'revoked_at']);
 
-export type DataRequest = Omit<Selectable<T.DataRequestTable>, 'details' | 'response'> & {
+export type DataRequest = Omit<Selectable<T.DataRequestTable>, 'details' | 'response' | 'progress'> & {
   details: Record<string, unknown> | null;
   response: Record<string, any> | null;
+  /** Erasure progress per source (R-3). */
+  progress: { sources: Record<string, { status: 'done' | 'failed'; error?: string; at: string }> } | null;
 };
 export const dataRequest = (r: Selectable<T.DataRequestTable>): DataRequest =>
-  dates({ ...r, details: parseJson(r.details, null), response: parseJson(r.response, null) },
+  dates({ ...r, details: parseJson(r.details, null), response: parseJson(r.response, null), progress: parseJson(r.progress, null) },
     [...BASE, 'due_at', 'overdue_notified_at', 'completed_at']);
 
 export type Hold = Omit<Selectable<T.HoldTable>, 'scope'> & { scope: string[] | null };

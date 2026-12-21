@@ -114,6 +114,7 @@ return new class extends Migration
             $table->string('rejected_reason')->nullable();
             $table->text('rejected_note')->nullable();
             $table->longText('response')->nullable();   // encrypted
+            $table->longText('progress')->nullable();   // encrypted: per-source erasure progress (R-3)
             $table->dateTime('overdue_notified_at')->nullable();
             $table->dateTime('completed_at')->nullable();
             $table->timestamps();
@@ -198,6 +199,7 @@ return new class extends Migration
         });
 
         $this->upMarkers();
+        $this->upErasures();
         $this->upProcessorNotifications();
     }
 
@@ -219,6 +221,22 @@ return new class extends Migration
         });
     }
 
+    public function upErasures(): void
+    {
+        // What has been erased, so each resource is erased once (H-6).
+        Schema::create($this->t('erasures'), function (Blueprint $table) {
+            $table->ulid('id')->primary();
+            $this->principal($table);
+            $table->string('source');
+            $table->text('resource');
+            $table->char('resource_hash', 64);          // sha256 of resource: unique key that fits MySQL's index limit
+            $table->ulid('request_id')->nullable()->index();
+            $table->dateTime('erased_at');
+            $table->timestamps();
+            $table->unique(['principal_type', 'principal_id', 'resource_hash']);
+        });
+    }
+
     public function upMarkers(): void
     {
         // One-time job markers (e.g. "retention.due fired for consent X").
@@ -233,7 +251,7 @@ return new class extends Migration
     public function down(): void
     {
         foreach ([
-            'processor_notifications', 'markers', 'notice_deliveries', 'breach_notifications', 'breaches', 'sharing_logs', 'processing_logs',
+            'erasures', 'processor_notifications', 'markers', 'notice_deliveries', 'breach_notifications', 'breaches', 'sharing_logs', 'processing_logs',
             'holds', 'data_requests', 'nominees', 'guardians', 'principal_states', 'consents', 'notices', 'purposes',
         ] as $name) {
             Schema::dropIfExists($this->t($name));

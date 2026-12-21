@@ -13,6 +13,7 @@ class DataRequest extends Model
     protected $casts = [
         'details' => 'array',
         'response' => 'encrypted:array',   // access exports contain personal data
+        'progress' => 'encrypted:array',   // erasure progress, incl. identifiers captured for processors
         'due_at' => 'datetime',
         'overdue_notified_at' => 'datetime',
         'completed_at' => 'datetime',

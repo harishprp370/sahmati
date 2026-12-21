@@ -96,13 +96,28 @@ it('exports from and erases at an HTTP API', function () {
 });
 
 it('fails the erasure if the HTTP API refuses (DS-2)', function () {
-    Http::fake(['crm.test/*' => Http::response('nope', 500)]);
+    $up = false;
+    Http::fake(['crm.test/*' => function () use (&$up) { return $up ? Http::response('', 204) : Http::response('nope', 500); }]);
     Sahmati::personalData()->http('crm', erase: 'https://crm.test/people/{id}');
     $req = Sahmati::requests()->open($this->user, 'erasure', 'otp');
 
     expect(fn () => Sahmati::requests()->complete($req))->toThrow(RuntimeException::class);
-    expect($req->fresh()->status)->toBe('open')
-        ->and($this->user->fresh()->name)->toBe('Asha');   // rolled back
+
+    // Nothing is rolled back or hidden: what was erased is recorded, the failed source is named,
+    // and the request stays open (in progress) with the person still restricted (R-3).
+    $fresh = $req->fresh();
+    expect($fresh->status)->toBe('in_progress')
+        ->and($fresh->progress['sources']['crm']['status'])->toBe('failed')
+        ->and(collect($fresh->progress['sources'])->except('crm')->pluck('status')->unique()->all())->toBe(['done'])
+        ->and($this->user->fresh()->name)->not->toBe('Asha')
+        ->and(Sahmati::principals()->isRestricted($this->user))->toBeTrue();
+
+    // The API recovers: completing again retries only the failed source.
+    $up = true;
+    $done = Sahmati::requests()->complete($req->id);
+    expect($done->status)->toBe('completed')
+        ->and($done->response['erased'])->toContain('http:crm/'.$this->user->id)
+        ->and(\Sahmati\Laravel\Models\Erasure::query()->count())->toBe(count($done->response['erased']));
 });
 
 // --- Processor webhooks -----------------------------------------------------

@@ -42,7 +42,7 @@ export class Requests {
       ...s, ...principalColumns(ref), type, status: 'open', actor, identity_method: identityMethod,
       details: Object.keys(details).length ? json(details) : null,
       due_at: iso(addDays(this.ctx.clock.now(), this.ctx.config.requests.response_days)), // R-1
-      rejected_reason: null, rejected_note: null, response: null, overdue_notified_at: null, completed_at: null,
+      rejected_reason: null, rejected_note: null, response: null, progress: null, overdue_notified_at: null, completed_at: null,
     };
     await this.ctx.db.insertInto('data_requests').values(row).execute();
     const request = this.toRecord(row);
@@ -65,52 +65,92 @@ export class Requests {
 
   /**
    * Complete (R-3, R-4, R-5, R-8). Access and erasure are carried out here; for the other types
-   * the app makes the change first, then calls this. Your erase handlers run outside the
-   * transaction; if one throws, the request stays open.
+   * the app makes the change first, then calls this. For erasure, see runErasure: a failing
+   * source leaves the request in progress, and calling this again retries just that source.
    */
   async complete(id: string, response: Record<string, unknown> = {}): Promise<DataRequest> {
     return this.once(id, async () => {
       const request = await this.openRequest(id);
-      const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
-      const pending: SahmatiEvent[] = [];
-      const out: Record<string, unknown> = { ...response };
-      let holds: ReturnType<Holds['describe']> = [];
+      if (request.type === 'erasure') return this.runErasure(request, response);
 
-      if (request.type === 'access') {
-        out.export = await this.export(ref);
-      } else if (request.type === 'erasure') {
-        const erased = await this.personalData.erase(ref);
-        holds = this.holds.describe(await this.holds.active(ref));
-        out.erased = erased;
-        pending.push({ event: 'principal.erased', at: iso(this.ctx.clock.now()), principal: ref, items: erased, processors: this.allProcessors() });
-      } else if (request.type === 'nomination') {
+      const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
+      const out: Record<string, unknown> = { ...response };
+      if (request.type === 'access') out.export = await this.export(ref);
+      if (request.type === 'nomination') {
         const d = request.details ?? {};
         if (!d.name || !d.contact) throw new TypeError('A nomination needs details.name and details.contact (s.14).');
       }
-      if (holds.length) out.holds = holds;
 
       const done = await this.ctx.db.transaction().execute(async (trx) => {
         const now = iso(this.ctx.clock.now());
-        const updated = await trx.updateTable('data_requests')
-          .set({ status: 'completed', response: this.encode(withContact(this.ctx.config.contact, out)), completed_at: now, updated_at: now })
-          .where('id', '=', id).where('status', 'not in', CLOSED).executeTakeFirst();
-        if (Number(updated.numUpdatedRows) !== 1) throw closed(id);
-
+        await this.close(trx, id, { status: 'completed', response: this.encode(withContact(this.ctx.config.contact, out)), completed_at: now, updated_at: now });
         if (request.type === 'nomination') {
           const d = request.details ?? {};
           await trx.insertInto('nominees').values({ ...stamps(this.ctx), ...principalColumns(ref), name: String(d.name), contact: String(d.contact), added_at: now, revoked_at: null }).execute();
         }
-        if (request.type === 'erasure') {
-          if (holds.length === 0) await this.principals.set(ref, { anonymised_at: now }, trx);
-          await this.wipeExports(ref, trx);
-        }
         return this.find(id, trx);
       });
 
-      pending.forEach((e) => this.emit(e));
-      this.emit({ event: 'request.completed', at: iso(this.ctx.clock.now()), principal: ref, request_id: id, type: done.type, holds });
+      this.emit({ event: 'request.completed', at: iso(this.ctx.clock.now()), principal: ref, request_id: id, type: done.type, holds: [] });
       return done;
     });
+  }
+
+  /**
+   * Erasure (R-3): each source runs outside any transaction and its outcome is saved on the
+   * request. If one throws, the request stays `in_progress` with that source marked failed, and
+   * the error is rethrown; calling complete() again retries only the failed sources.
+   */
+  private async runErasure(request: DataRequest, response: Record<string, unknown>): Promise<DataRequest> {
+    const id = request.id;
+    const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
+    const progress: { sources: Record<string, { status: 'done' | 'failed'; error?: string; at: string }>; response?: Record<string, unknown> } =
+      { sources: {}, ...(request.progress ?? {}) };
+    progress.response = { ...(progress.response ?? {}), ...response };
+
+    if (request.progress === null) await this.personalData.runBeforeErase(ref);   // first attempt only
+    const save = async () => {
+      const now = iso(this.ctx.clock.now());
+      const updated = await this.ctx.db.updateTable('data_requests').set({ status: 'in_progress', progress: json(progress), updated_at: now })
+        .where('id', '=', id).where('status', 'not in', CLOSED).executeTakeFirst();
+      if (Number(updated.numUpdatedRows) !== 1) throw closed(id, (await this.find(id)).status);
+    };
+    await save();
+
+    let failure: unknown = null;
+    for (const name of this.personalData.names()) {
+      if (progress.sources[name]?.status === 'done') continue;
+      try {
+        await this.personalData.eraseSource(name, ref, id);
+        progress.sources[name] = { status: 'done', at: iso(this.ctx.clock.now()) };
+      } catch (error) {
+        progress.sources[name] = { status: 'failed', error: String((error as Error)?.message ?? error).slice(0, 500), at: iso(this.ctx.clock.now()) };
+        failure ??= error;
+      }
+      await save();
+    }
+    if (failure !== null) throw failure;
+
+    const erased = (await this.ctx.db.selectFrom('erasures').select('resource').where('request_id', '=', id).orderBy('id').execute()).map((r) => r.resource);
+    const holds = this.holds.describe(await this.holds.active(ref));
+    const done = await this.ctx.db.transaction().execute(async (trx) => {
+      const now = iso(this.ctx.clock.now());
+      const out = { ...progress.response, erased, ...(holds.length ? { holds } : {}) };
+      await this.close(trx, id, { status: 'completed', response: this.encode(withContact(this.ctx.config.contact, out)), completed_at: now, updated_at: now, progress: json({ sources: progress.sources }) });
+      if (holds.length === 0) await this.principals.set(ref, { anonymised_at: now }, trx);
+      await this.wipeExports(ref, trx);
+      return this.find(id, trx);
+    });
+
+    const at = iso(this.ctx.clock.now());
+    this.emit({ event: 'principal.erased', at, principal: ref, items: erased, processors: this.allProcessors() });
+    this.emit({ event: 'request.completed', at, principal: ref, request_id: id, type: done.type, holds });
+    return done;
+  }
+
+  private async close(trx: Db, id: string, values: Record<string, unknown>): Promise<void> {
+    const updated = await trx.updateTable('data_requests').set(values).where('id', '=', id).where('status', 'not in', CLOSED).executeTakeFirst();
+    if (Number(updated.numUpdatedRows) !== 1) throw closed(id);
   }
 
   /** Reject with a reason (R-6, s.15). A rejected erasure lifts the restriction. */
