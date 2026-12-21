@@ -10,7 +10,7 @@ Sahmati ("consent" in Hindi) helps developers build what India's Digital Persona
 
 | Package | Status |
 |---|---|
-| [`sahmati/laravel`](packages/laravel) | Early (spec 0.1). All spec modules implemented and tested. |
+| [`sahmati/laravel`](packages/laravel) | 0.x, early. All spec modules implemented and tested. [Demo app](examples/laravel-demo) |
 | `@sahmati/node` (Express, Next.js) | Planned |
 | `@sahmati/widgets` (React, web components) | Planned |
 

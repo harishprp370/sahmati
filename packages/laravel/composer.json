@@ -1,20 +1,27 @@
 {
     "name": "sahmati/laravel",
     "description": "DPDP Act building blocks for Laravel: consent, notices, rights requests, retention and breach records, inside your app.",
-    "keywords": ["laravel", "dpdp", "privacy", "consent", "india", "data-protection"],
+    "keywords": [
+        "laravel",
+        "dpdp",
+        "privacy",
+        "consent",
+        "india",
+        "data-protection"
+    ],
     "license": "Apache-2.0",
     "type": "library",
     "require": {
         "php": "^8.2",
-        "illuminate/contracts": "^11.0|^12.0",
-        "illuminate/database": "^11.0|^12.0",
-        "illuminate/support": "^11.0|^12.0",
+        "illuminate/contracts": "^11.0|^12.0|^13.0",
+        "illuminate/database": "^11.0|^12.0|^13.0",
+        "illuminate/support": "^11.0|^12.0|^13.0",
         "spatie/laravel-package-tools": "^1.16"
     },
     "require-dev": {
-        "orchestra/testbench": "^9.0|^10.0",
-        "pestphp/pest": "^3.0",
-        "pestphp/pest-plugin-laravel": "^3.0"
+        "orchestra/testbench": "^9.0|^10.0|^11.0",
+        "pestphp/pest": "^3.0|^4.0",
+        "pestphp/pest-plugin-laravel": "^3.0|^4.0"
     },
     "autoload": {
         "psr-4": {
@@ -31,13 +38,19 @@
     },
     "extra": {
         "laravel": {
-            "providers": ["Sahmati\\Laravel\\SahmatiServiceProvider"],
-            "aliases": { "Sahmati": "Sahmati\\Laravel\\Facades\\Sahmati" }
+            "providers": [
+                "Sahmati\\Laravel\\SahmatiServiceProvider"
+            ],
+            "aliases": {
+                "Sahmati": "Sahmati\\Laravel\\Facades\\Sahmati"
+            }
         }
     },
     "config": {
         "sort-packages": true,
-        "allow-plugins": { "pestphp/pest-plugin": true }
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
     },
     "minimum-stability": "stable",
     "prefer-stable": true
