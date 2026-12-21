@@ -1,0 +1,32 @@
+{
+  "contact": "Privacy Desk, privacy@example.test, +91-00000-00000",
+  "urls": { "withdraw": "https://example.test/privacy/consents", "rights": "https://example.test/privacy/requests" },
+  "complaint_info": "You can complain to the Data Protection Board of India.",
+  "purposes": {
+    "account": {
+      "name": "Your account",
+      "basis": "legitimate_use",
+      "legitimate_use": "voluntary",
+      "data_items": ["name", "email", "phone"],
+      "description": "Create and run your account."
+    },
+    "marketing": {
+      "name": "Marketing emails",
+      "basis": "consent",
+      "data_items": ["email", "name"],
+      "description": "Send offers and product news.",
+      "retention_days": 30
+    },
+    "ads_tracking": {
+      "name": "Personalised ads",
+      "basis": "consent",
+      "data_items": ["device_id", "browsing_history"],
+      "description": "Show ads based on your activity.",
+      "child_blocked": true
+    }
+  },
+  "processors": {
+    "mailer": { "name": "Example Mail Co", "purposes": ["marketing"], "data_items": ["email", "name"], "contract_has_security_clause": true }
+  },
+  "requests": { "response_days": 30 }
+}

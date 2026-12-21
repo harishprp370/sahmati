@@ -1,0 +1,198 @@
+<?php
+
+namespace Sahmati\Laravel\Consent;
+
+use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Eloquent\Model as Eloquent;
+use Sahmati\Laravel\Events\ConsentDenied;
+use Sahmati\Laravel\Events\ConsentGranted;
+use Sahmati\Laravel\Events\ConsentWithdrawn;
+use Sahmati\Laravel\Exceptions\SahmatiException;
+use Sahmati\Laravel\Models\Consent;
+use Sahmati\Laravel\Notices\NoticeManager;
+use Sahmati\Laravel\Principals\PrincipalManager;
+use Sahmati\Laravel\Purposes\PurposeRegistry;
+use Sahmati\Laravel\Support\PrincipalRef;
+use Throwable;
+
+/**
+ * Append-only consent ledger (spec rules C-1 … C-9, G-3).
+ */
+class ConsentLedger
+{
+    public const GRANTED = 'granted';
+    public const DENIED = 'denied';
+    public const WITHDRAWN = 'withdrawn';
+    public const NONE = 'none';
+
+    public function __construct(
+        private PurposeRegistry $purposes,
+        private NoticeManager $notices,
+        private PrincipalManager $principals,
+        private Dispatcher $events,
+        private Config $config,
+        private Cache $cache,
+    ) {}
+
+    /**
+     * Record consent (C-1, C-2, C-6, C-7, C-8).
+     *
+     * @param  array{actor?: string, actor_ref?: string, notice_id?: string, source?: string, ip?: string, user_agent?: string}  $options
+     */
+    public function grant(Eloquent|PrincipalRef|array $principal, string $purpose, array $options = []): Consent
+    {
+        $ref = PrincipalRef::from($principal);
+        $this->assertConsentBased($purpose);
+
+        if ($this->principals->isChild($ref)) {
+            if ($this->purposes->blockedForChildren($purpose)) {
+                throw SahmatiException::make(SahmatiException::CHILD_BLOCKED_PURPOSE,
+                    "Purpose '{$purpose}' (tracking, monitoring or targeted ads) is not allowed for children (s.9(3)).");
+            }
+            $exempt = $this->purposes->get($purpose)['child_exemption'] !== null;
+            $guardianOk = ($options['actor'] ?? 'self') === 'guardian'
+                && $this->principals->verifiedGuardian($ref, $options['actor_ref'] ?? null) !== null;
+            if (! $exempt && ! $guardianOk) {
+                throw SahmatiException::make(SahmatiException::CHILD_NEEDS_GUARDIAN,
+                    'Consent for a child must come from a verified parent or guardian (s.9(1), Rule 10).');
+            }
+        }
+
+        $record = $this->append($ref, $purpose, Consent::GRANT, $options);
+        $this->events->dispatch(new ConsentGranted($ref, $record));
+
+        return $record;
+    }
+
+    /** Record that consent was refused. */
+    public function deny(Eloquent|PrincipalRef|array $principal, string $purpose, array $options = []): Consent
+    {
+        $ref = PrincipalRef::from($principal);
+        $this->assertConsentBased($purpose);
+
+        $record = $this->append($ref, $purpose, Consent::DENY, $options);
+        $this->events->dispatch(new ConsentDenied($ref, $record));
+
+        return $record;
+    }
+
+    /** Withdraw consent (C-5, C-9). Returns null when nothing was granted. */
+    public function withdraw(Eloquent|PrincipalRef|array $principal, string $purpose, array $options = []): ?Consent
+    {
+        $ref = PrincipalRef::from($principal);
+        $latest = $this->latest($ref, $purpose);
+        if ($latest?->action !== Consent::GRANT) {
+            return null;
+        }
+
+        $record = $this->append($ref, $purpose, Consent::WITHDRAW, $options + ['notice_id' => $latest->notice_id]);
+        $this->events->dispatch(new ConsentWithdrawn($ref, $record, $this->purposes->processorsFor($purpose)));
+
+        return $record;
+    }
+
+    /** granted | denied | withdrawn | none (C-3). */
+    public function state(Eloquent|PrincipalRef|array $principal, string $purpose): string
+    {
+        return match ($this->latest(PrincipalRef::from($principal), $purpose)?->action) {
+            Consent::GRANT => self::GRANTED,
+            Consent::DENY => self::DENIED,
+            Consent::WITHDRAW => self::WITHDRAWN,
+            default => self::NONE,
+        };
+    }
+
+    /** May this purpose be used for this person right now? (C-4, C-8, R-2, G-3) */
+    public function has(Eloquent|PrincipalRef|array $principal, string $purpose): bool
+    {
+        $ref = PrincipalRef::from($principal);
+        $definition = $this->purposes->get($purpose);
+        $cacheKey = "sahmati:has:{$ref->type}:{$ref->id}:{$purpose}";
+
+        try {
+            $result = $this->evaluate($ref, $purpose, $definition);
+        } catch (Throwable $e) {
+            return match ($this->config->get('sahmati.consent.on_failure', 'closed')) {
+                'open' => true,
+                'cache' => (bool) $this->cache->get($cacheKey, false),
+                default => false,
+            };
+        }
+
+        if ($this->config->get('sahmati.consent.on_failure') === 'cache') {
+            $this->cache->put($cacheKey, $result, (int) $this->config->get('sahmati.consent.cache_ttl_seconds', 60));
+        }
+
+        return $result;
+    }
+
+    /** All records for one person, oldest first (proof under s.6(10)). */
+    public function history(Eloquent|PrincipalRef|array $principal, ?string $purpose = null)
+    {
+        return Consent::query()
+            ->where(PrincipalRef::from($principal)->columns())
+            ->when($purpose, fn ($q) => $q->where('purpose_key', $purpose))
+            ->orderBy('at')->orderBy('id')
+            ->get();
+    }
+
+    private function evaluate(PrincipalRef $ref, string $purpose, array $definition): bool
+    {
+        $state = $this->principals->state($ref);
+
+        if ($state?->restricted_at !== null) {
+            return false;   // R-2 (held purposes are handled in M3)
+        }
+        if ($state?->is_child && $this->purposes->blockedForChildren($purpose)) {
+            return false;   // C-8
+        }
+        if ($definition['basis'] === 'legitimate_use') {
+            return true;    // C-4
+        }
+
+        return $this->latest($ref, $purpose)?->action === Consent::GRANT;
+    }
+
+    private function latest(PrincipalRef $ref, string $purpose): ?Consent
+    {
+        return Consent::query()
+            ->where($ref->columns())
+            ->where('purpose_key', $purpose)
+            ->orderByDesc('at')->orderByDesc('id')
+            ->first();
+    }
+
+    private function assertConsentBased(string $purpose): void
+    {
+        if (! $this->purposes->isConsentBased($purpose)) {
+            throw SahmatiException::make(SahmatiException::NOT_CONSENT_BASED,
+                "Purpose '{$purpose}' uses a legitimate use (s.7), so there is no consent to record (C-6).");
+        }
+    }
+
+    private function append(PrincipalRef $ref, string $purpose, string $action, array $options): Consent
+    {
+        $notice = isset($options['notice_id'])
+            ? $this->notices->find($options['notice_id'])
+            : $this->notices->current($purpose);
+
+        if ($notice === null || ! $notice->covers($purpose)) {
+            throw SahmatiException::make(SahmatiException::NO_PUBLISHED_NOTICE,
+                "No published notice covers purpose '{$purpose}'. Publish one first (C-2, s.5).");
+        }
+
+        return Consent::query()->create($ref->columns() + [
+            'purpose_key' => $purpose,
+            'notice_id' => $notice->id,
+            'action' => $action,
+            'actor' => $options['actor'] ?? 'self',
+            'actor_ref' => $options['actor_ref'] ?? null,
+            'source' => $options['source'] ?? 'web',
+            'ip' => $options['ip'] ?? null,
+            'user_agent' => $options['user_agent'] ?? null,
+            'at' => now(),
+        ]);
+    }
+}

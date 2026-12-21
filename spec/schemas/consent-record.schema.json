@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sahmati.dev/spec/0.1/consent-record.schema.json",
+  "title": "Consent record",
+  "type": "object",
+  "required": ["id", "principal_type", "principal_id", "purpose_key", "notice_id", "action", "actor", "source", "at"],
+  "properties": {
+    "id": { "type": "string" },
+    "tenant_id": { "type": ["string", "null"] },
+    "principal_type": { "type": "string" },
+    "principal_id": { "type": "string" },
+    "purpose_key": { "type": "string" },
+    "notice_id": { "type": "string" },
+    "action": { "enum": ["grant", "deny", "withdraw"] },
+    "actor": { "enum": ["self", "guardian", "nominee"] },
+    "actor_ref": { "type": ["string", "null"] },
+    "source": { "enum": ["web", "app", "api", "offline", "import"] },
+    "ip": { "type": ["string", "null"] },
+    "user_agent": { "type": ["string", "null"] },
+    "at": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    { "if": { "properties": { "actor": { "enum": ["guardian", "nominee"] } } }, "then": { "required": ["actor_ref"] } }
+  ],
+  "additionalProperties": false
+}

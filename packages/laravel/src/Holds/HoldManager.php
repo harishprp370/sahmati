@@ -1,0 +1,84 @@
+<?php
+
+namespace Sahmati\Laravel\Holds;
+
+use DateTimeInterface;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model as Eloquent;
+use InvalidArgumentException;
+use Sahmati\Laravel\Models\Hold;
+use Sahmati\Laravel\Support\PrincipalRef;
+
+/**
+ * Holds stop erasure of data that must be kept (s.8(7), s.12(3), Rule 8(3)).
+ */
+class HoldManager
+{
+    /**
+     * Add a hold. $scope lists the resources held ("orders/1"); null holds everything.
+     *
+     * @param  list<string>|null  $scope
+     */
+    public function add(
+        Eloquent|PrincipalRef|array $principal,
+        string $kind,
+        ?string $lawRef = null,
+        ?DateTimeInterface $until = null,
+        ?array $scope = null,
+    ): Hold {
+        if (! in_array($kind, Hold::KINDS, true)) {
+            throw new InvalidArgumentException("Unknown hold kind '{$kind}'.");
+        }
+
+        return Hold::query()->create(PrincipalRef::from($principal)->columns() + [
+            'kind' => $kind,
+            'law_ref' => $lawRef,
+            'until' => $until,
+            'scope' => $scope,
+        ]);
+    }
+
+    /** @return Collection<int, Hold> */
+    public function active(Eloquent|PrincipalRef|array $principal): Collection
+    {
+        return Hold::query()->where(PrincipalRef::from($principal)->columns())->active()->get();
+    }
+
+    public function isHeld(Eloquent|PrincipalRef|array $principal, string $resource): bool
+    {
+        return $this->active($principal)->contains(fn (Hold $h) => $h->covers($resource));
+    }
+
+    /** Rule 8(3): keep logged data for at least a year from processing (H-1). */
+    public function extendLogHold(PrincipalRef $ref, ?string $resource, DateTimeInterface $until): void
+    {
+        if ($resource === null) {
+            return;
+        }
+
+        $hold = Hold::query()->where($ref->columns())->where('kind', 'rule_8_3')->active()->first();
+
+        if ($hold === null) {
+            $this->add($ref, 'rule_8_3', 'DPDP Rules 2025, rule 8(3)', $until, [$resource]);
+
+            return;
+        }
+
+        $hold->scope = array_values(array_unique([...($hold->scope ?? []), $resource]));
+        if ($hold->until === null || $hold->until->lt($until)) {
+            $hold->until = $until;
+        }
+        $hold->save();
+    }
+
+    /** Summary for responses: kind, law_ref, until. */
+    public function describe(Collection $holds): array
+    {
+        return $holds->map(fn (Hold $h) => [
+            'kind' => $h->kind,
+            'law_ref' => $h->law_ref,
+            'until' => $h->until?->toIso8601ZuluString(),
+            'scope' => $h->scope,
+        ])->values()->all();
+    }
+}

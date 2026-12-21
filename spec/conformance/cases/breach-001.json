@@ -1,0 +1,61 @@
+{
+  "id": "breach-001",
+  "rules": [
+    "B-1",
+    "B-2"
+  ],
+  "title": "Report due 72 hours after awareness; overdue event after",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "breach.record",
+      "args": {
+        "aware_at": "2027-06-01T10:00:00Z",
+        "kind": "confidentiality",
+        "description": "Exposed backup"
+      },
+      "expect": {
+        "ok": true,
+        "breach": {
+          "report_due_at": "2027-06-04T10:00:00Z"
+        },
+        "events": [
+          "breach.recorded"
+        ]
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "hours": 49
+      }
+    },
+    {
+      "op": "jobs.deadlines",
+      "expect": {
+        "events": [
+          "breach.report_due_soon"
+        ]
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "hours": 24
+      }
+    },
+    {
+      "op": "jobs.deadlines",
+      "expect": {
+        "events": [
+          "breach.report_overdue"
+        ]
+      }
+    }
+  ]
+}

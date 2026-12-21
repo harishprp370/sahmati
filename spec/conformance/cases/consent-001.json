@@ -1,0 +1,54 @@
+{
+  "id": "consent-001",
+  "rules": [
+    "C-2",
+    "C-3",
+    "C-4"
+  ],
+  "title": "Grant links the current notice and makes has() true",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "notice.publish",
+      "args": {
+        "purpose_keys": [
+          "marketing"
+        ]
+      },
+      "save": "n1"
+    },
+    {
+      "op": "consent.grant",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "ok": true,
+        "record": {
+          "action": "grant",
+          "notice_id": "$n1.id",
+          "actor": "self"
+        },
+        "events": [
+          "consent.granted"
+        ]
+      }
+    },
+    {
+      "op": "consent.has",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "value": true
+      }
+    }
+  ]
+}

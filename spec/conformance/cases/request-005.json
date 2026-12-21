@@ -1,0 +1,51 @@
+{
+  "id": "request-005",
+  "rules": [
+    "R-6"
+  ],
+  "title": "Reject needs a reason",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "correction",
+        "identity_method": "session"
+      },
+      "save": "r1"
+    },
+    {
+      "op": "request.reject",
+      "args": {
+        "request": "$r1.id"
+      },
+      "expect": {
+        "ok": false,
+        "error": "REJECT_NEEDS_REASON"
+      }
+    },
+    {
+      "op": "request.reject",
+      "args": {
+        "request": "$r1.id",
+        "reason": "unverifiable"
+      },
+      "expect": {
+        "ok": true,
+        "request": {
+          "status": "rejected",
+          "rejected_reason": "unverifiable"
+        },
+        "events": [
+          "request.rejected"
+        ]
+      }
+    }
+  ]
+}

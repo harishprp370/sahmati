@@ -1,0 +1,33 @@
+{
+  "id": "request-001",
+  "rules": [
+    "R-1"
+  ],
+  "title": "Due date is created_at plus response_days",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "access",
+        "identity_method": "session"
+      },
+      "expect": {
+        "ok": true,
+        "request": {
+          "status": "open",
+          "due_at": "2027-07-01T10:00:00Z"
+        },
+        "events": [
+          "request.opened"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "id": "consent-005",
+  "rules": [
+    "C-4",
+    "C-6"
+  ],
+  "title": "Legitimate-use purpose is allowed without consent and cannot be granted",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "consent.has",
+      "args": {
+        "principal": "u1",
+        "purpose": "account"
+      },
+      "expect": {
+        "value": true
+      }
+    },
+    {
+      "op": "consent.grant",
+      "args": {
+        "principal": "u1",
+        "purpose": "account"
+      },
+      "expect": {
+        "ok": false,
+        "error": "NOT_CONSENT_BASED"
+      }
+    }
+  ]
+}

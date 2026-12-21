@@ -1,0 +1,65 @@
+{
+  "id": "consent-006",
+  "rules": [
+    "C-3"
+  ],
+  "title": "Latest action wins: grant, deny, grant",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "notice.publish",
+      "args": {
+        "purpose_keys": [
+          "marketing"
+        ]
+      },
+      "save": "n1"
+    },
+    {
+      "op": "consent.grant",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      }
+    },
+    {
+      "op": "consent.deny",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      }
+    },
+    {
+      "op": "consent.state",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "value": "denied"
+      }
+    },
+    {
+      "op": "consent.grant",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      }
+    },
+    {
+      "op": "consent.has",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "value": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "id": "notice-001",
+  "rules": [
+    "N-1"
+  ],
+  "title": "Publishing fails when required notice fields are missing",
+  "config": {
+    "urls": {
+      "withdraw": "",
+      "rights": "https://example.test/privacy/requests"
+    }
+  },
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "notice.publish",
+      "args": {
+        "purpose_keys": [
+          "marketing"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "error": "NOTICE_INCOMPLETE"
+      }
+    }
+  ]
+}

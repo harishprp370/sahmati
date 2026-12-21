@@ -1,0 +1,61 @@
+# Behaviour rules
+
+Each rule has an ID. Conformance cases reference these IDs.
+
+## Purposes & notices
+- **P-1** A purpose with `basis = consent` MUST have no `legitimate_use`; with `basis = legitimate_use` it MUST have one.
+- **P-2** `data_items` MUST have at least one entry.
+- **N-1** Publishing a notice MUST fail if any of `data_items`, `description` (from purposes), `withdraw_url`, `rights_url`, `complaint_info`, `contact` is empty (Rule 3, s.6(3)).
+- **N-2** A published notice MUST NOT change. Edits create a new version.
+- **N-3** The "current notice" for a purpose is the latest published notice that covers it in the requested locale, falling back to `en`.
+
+## Consent
+- **C-1** `grant`, `deny` and `withdraw` each append a record; nothing is updated.
+- **C-2** `grant` MUST reference a published notice that covers the purpose. If none is given, the current notice is used; if there is none, `grant` MUST fail.
+- **C-3** Consent state for (principal, purpose) = the action of the latest record. `granted` only if that action is `grant`.
+- **C-4** `has(purpose)` returns:
+  - `true` for `legitimate_use` purposes (unless the principal is restricted, see R-2);
+  - for `consent` purposes, `true` only if the state is `granted`.
+- **C-5** `withdraw` on a purpose that is not granted is a no-op returning the current state (no record).
+- **C-6** Granting a purpose with `basis = legitimate_use` MUST fail (nothing to consent to).
+- **C-7** If the principal `is_child`, `grant` MUST have `actor = guardian` with a verified guardian (`verified_at` set) unless the purpose has `child_exemption`.
+- **C-8** If the principal `is_child` and the purpose is `child_blocked` without `child_exemption`, `has()` MUST return `false` and `grant` MUST fail (s.9(3)).
+- **C-9** Withdrawal MUST emit `consent.withdrawn`, listing the processors whose `purposes` include the purpose (s.6(6)).
+
+## Guard
+- **G-1** The guard (middleware) allows the request only if `has(purpose)` is true for the current principal.
+- **G-2** With no authenticated principal, the guard denies (`401`/`403`, port's idiom).
+- **G-3** If the consent store cannot be read, behaviour follows `consent.on_failure` (`closed` default → deny; `cache`; `open`).
+
+## Rights requests
+- **R-1** `due_at` = `created_at` + `requests.response_days` (config). `response_days` MUST be between 1 and 90 (Rule 14(3)); config validation fails otherwise.
+- **R-2** Opening an `erasure` request sets `restricted_at` on the principal. While restricted, `has()` returns `false` for every purpose that is not covered by an active hold.
+- **R-3** Completing an `erasure` request:
+  - items covered by active holds are kept; the response lists the holds (kind, law_ref, until);
+  - everything else is anonymised via the app's registered erase handlers (D-025); hard delete only if the model opts in;
+  - emits `request.completed` and `principal.erased` (with processors to notify, s.8(7)(b)).
+- **R-4** An `access` request export MUST contain: personal data from registered export handlers, the processing summary (purposes + consent history), and the sharing log (s.11(1)).
+- **R-5** Every response (completed or rejected) MUST include the contact from config (Rule 9).
+- **R-6** A request may be rejected only with a `rejected_reason`.
+- **R-7** When `now > due_at` and status is not `completed`/`rejected`, the deadlines job emits `request.overdue` once.
+- **R-8** `nomination` requests create a Nominee on completion.
+
+## Retention & holds
+- **H-1** Every processing log entry creates or extends a `rule_8_3` hold for that principal until `at + 365 days`.
+- **H-2** A hold with `until` in the past is inactive.
+- **H-3** The retention job erases items of a restricted principal once no active hold covers them, and marks the principal anonymised when no hold is left. It waits while an erasure request is still open.
+- **H-4** Purpose retention: when consent for a purpose is withdrawn (and not granted again), `retention.due` fires once after `retention_days` (0 if null). The app erases data used only for that purpose, unless held.
+- **H-5** Inactivity (only if `retention.inactivity.enabled`): when `now >= last_activity_at + period - 48h` and no notice sent, emit `principal.inactivity_notice`; when `now >= last_activity_at + period` and still inactive, treat as erasure for non-exempt purposes, but never earlier than `notice_hours` after the notice was actually sent (a late notice delays erasure). Any activity resets both (Rule 8). Period start is the latest of `last_activity_at` and the Rules' commencement date (13 May 2027 for Rule 8).
+
+## Breach
+- **B-1** `report_due_at` = `aware_at` + 72h, or `extension_until` if set.
+- **B-2** Recording a breach emits `breach.recorded`. The deadlines job emits `breach.report_due_soon` once from 24h before `report_due_at` (48h after awareness by default) and `breach.report_overdue` after `report_due_at` if `reported_at` is empty.
+- **B-3** A breach notification's content MUST include description, consequences, mitigation, safety steps and contact (Rule 7(1)(a)–(e)); sending fails otherwise.
+- **B-4** The report draft MUST include items Rule 7(2)(b)(i)–(vi), including a count of notifications sent.
+
+## Logs
+- **L-1** `share` actions MUST also write a sharing log entry.
+- **L-2** Export (`R-4`) writes an `export` processing log entry.
+
+## Re-notice
+- **RN-1** A campaign sends the given notice to each principal in the audience once, records the delivery, and emits `notice.delivered` per principal.

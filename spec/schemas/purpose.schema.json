@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sahmati.dev/spec/0.1/purpose.schema.json",
+  "title": "Purpose",
+  "type": "object",
+  "$comment": "In config, purposes are a map; the map key is the purpose key, so `key` is optional there and required in stored rows.",
+  "required": ["name", "basis", "data_items", "description"],
+  "properties": {
+    "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "name": { "type": "string", "minLength": 1 },
+    "basis": { "enum": ["consent", "legitimate_use"] },
+    "legitimate_use": {
+      "enum": ["voluntary", "state_benefit", "state_function", "legal_obligation", "court_order", "medical_emergency", "public_health", "disaster", "employment"]
+    },
+    "data_items": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true },
+    "description": { "type": "string", "minLength": 1 },
+    "retention_days": { "type": ["integer", "null"], "minimum": 0 },
+    "child_blocked": { "type": "boolean", "default": false },
+    "child_exemption": { "type": ["string", "null"] },
+    "active": { "type": "boolean", "default": true }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "basis": { "const": "legitimate_use" } } },
+      "then": { "required": ["legitimate_use"] },
+      "else": { "not": { "required": ["legitimate_use"] } }
+    }
+  ],
+  "additionalProperties": false
+}

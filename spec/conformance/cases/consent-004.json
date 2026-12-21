@@ -1,0 +1,46 @@
+{
+  "id": "consent-004",
+  "rules": [
+    "C-5"
+  ],
+  "title": "Withdraw when not granted records nothing",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "notice.publish",
+      "args": {
+        "purpose_keys": [
+          "marketing"
+        ]
+      },
+      "save": "n1"
+    },
+    {
+      "op": "consent.withdraw",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "ok": true,
+        "record": null,
+        "events": []
+      }
+    },
+    {
+      "op": "consent.state",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "value": "none"
+      }
+    }
+  ]
+}

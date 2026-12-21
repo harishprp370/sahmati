@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sahmati.dev/spec/0.1/breach.schema.json",
+  "title": "Breach",
+  "type": "object",
+  "required": ["id", "aware_at", "kind", "description", "report_due_at", "status"],
+  "properties": {
+    "id": { "type": "string" },
+    "tenant_id": { "type": ["string", "null"] },
+    "aware_at": { "type": "string", "format": "date-time" },
+    "occurred_at": { "type": ["string", "null"], "format": "date-time" },
+    "kind": { "enum": ["confidentiality", "integrity", "availability"] },
+    "description": { "type": "string", "minLength": 1 },
+    "location": { "type": ["string", "null"] },
+    "likely_impact": { "type": ["string", "null"] },
+    "data_items": { "type": "array", "items": { "type": "string" } },
+    "affected_count": { "type": ["integer", "null"], "minimum": 0 },
+    "initial_notice_at": { "type": ["string", "null"], "format": "date-time" },
+    "report_due_at": { "type": "string", "format": "date-time" },
+    "extension_until": { "type": ["string", "null"], "format": "date-time" },
+    "reported_at": { "type": ["string", "null"], "format": "date-time" },
+    "cause": { "type": ["string", "null"] },
+    "mitigation": { "type": ["string", "null"] },
+    "remediation": { "type": ["string", "null"] },
+    "findings": { "type": ["string", "null"] },
+    "status": { "enum": ["open", "reported", "closed"] }
+  },
+  "additionalProperties": false
+}

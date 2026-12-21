@@ -1,0 +1,68 @@
+{
+  "id": "consent-007",
+  "rules": [
+    "C-7"
+  ],
+  "title": "Child needs a verified guardian to consent",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "notice.publish",
+      "args": {
+        "purpose_keys": [
+          "marketing"
+        ]
+      },
+      "save": "n1"
+    },
+    {
+      "op": "principal.set",
+      "args": {
+        "principal": "c1",
+        "is_child": true
+      }
+    },
+    {
+      "op": "consent.grant",
+      "args": {
+        "principal": "c1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "ok": false,
+        "error": "CHILD_NEEDS_GUARDIAN"
+      }
+    },
+    {
+      "op": "guardian.add",
+      "args": {
+        "principal": "c1",
+        "guardian": "p1",
+        "kind": "parent",
+        "verification_method": "digilocker",
+        "verified": true
+      },
+      "save": "g1"
+    },
+    {
+      "op": "consent.grant",
+      "args": {
+        "principal": "c1",
+        "purpose": "marketing",
+        "actor": "guardian",
+        "actor_ref": "$g1.id"
+      },
+      "expect": {
+        "ok": true,
+        "record": {
+          "actor": "guardian"
+        }
+      }
+    }
+  ]
+}

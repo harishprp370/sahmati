@@ -1,0 +1,43 @@
+{
+  "id": "request-006",
+  "rules": [
+    "R-7"
+  ],
+  "title": "Overdue event fires once",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "access",
+        "identity_method": "session"
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 31
+      }
+    },
+    {
+      "op": "jobs.deadlines",
+      "expect": {
+        "events": [
+          "request.overdue"
+        ]
+      }
+    },
+    {
+      "op": "jobs.deadlines",
+      "expect": {
+        "events": []
+      }
+    }
+  ]
+}

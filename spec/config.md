@@ -1,0 +1,25 @@
+# Configuration
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `spec_version` | string | `0.1.0` | Read-only |
+| `contact` | string | required | DPO / contact person (Rule 9) |
+| `urls.withdraw`, `urls.rights` | string | required | Used in notices (Rule 3(c)) |
+| `complaint_info` | string | text about the Data Protection Board | Rule 3(c)(iii) |
+| `locale` | string | `en` | |
+| `purposes` | map key → purpose | `{}` | See data model |
+| `processors` | map key → processor | `{}` | |
+| `consent.on_failure` | `closed` \| `cache` \| `open` | `closed` | G-3 |
+| `consent.cache_ttl_seconds` | int | 60 | |
+| `consent.record_retention_years` | int | 7 | D-026 |
+| `children.age_threshold` | int | 18 | s.2(f), s.9(5) |
+| `requests.response_days` | int 1–90 | 30 | R-1 |
+| `retention.log_hold_days` | int ≥ 365 | 365 | Rule 8(3) |
+| `retention.inactivity.enabled` | bool | false | Rule 8 |
+| `retention.inactivity.class` | `ecommerce` \| `gaming` \| `social_media` \| null | null | Third Schedule |
+| `retention.inactivity.period_days` | int | 1095 | 3 years |
+| `retention.inactivity.notice_hours` | int ≥ 48 | 48 | |
+| `retention.rules_commencement` | date | `2027-05-13` | Period start floor |
+| `breach.report_hours` | int | 72 | |
+| `erasure.mode` | `anonymise` \| `delete` | `anonymise` | D-025 |
+| `tenancy.enabled` | bool | false | D-036 |

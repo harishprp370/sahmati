@@ -1,0 +1,21 @@
+{
+  "id": "request-002",
+  "rules": [
+    "R-1"
+  ],
+  "title": "response_days above 90 is invalid",
+  "config": {
+    "requests": {
+      "response_days": 120
+    }
+  },
+  "steps": [
+    {
+      "op": "config.validate",
+      "expect": {
+        "ok": false,
+        "error": "INVALID_CONFIG"
+      }
+    }
+  ]
+}

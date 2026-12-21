@@ -1,0 +1,54 @@
+{
+  "id": "request-004",
+  "rules": [
+    "R-3",
+    "H-1"
+  ],
+  "title": "Erasure keeps items under the Rule 8(3) log hold and lists the hold",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "log.process",
+      "args": {
+        "principal": "u1",
+        "action": "create",
+        "purpose": "account",
+        "resource": "orders/1"
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "erasure",
+        "identity_method": "session"
+      },
+      "save": "r1"
+    },
+    {
+      "op": "request.complete",
+      "args": {
+        "request": "$r1.id"
+      },
+      "expect": {
+        "ok": true,
+        "request": {
+          "status": "completed",
+          "response": {
+            "contact": "Privacy Desk, privacy@example.test, +91-00000-00000"
+          }
+        },
+        "holds": [
+          {
+            "kind": "rule_8_3"
+          }
+        ]
+      }
+    }
+  ]
+}

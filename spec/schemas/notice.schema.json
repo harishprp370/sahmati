@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sahmati.dev/spec/0.1/notice.schema.json",
+  "title": "Notice",
+  "type": "object",
+  "required": ["id", "purpose_keys", "version", "locale", "body", "data_items", "withdraw_url", "rights_url", "complaint_info", "contact"],
+  "properties": {
+    "id": { "type": "string" },
+    "purpose_keys": { "type": "array", "items": { "type": "string" }, "minItems": 1, "uniqueItems": true },
+    "version": { "type": "integer", "minimum": 1 },
+    "locale": { "type": "string", "default": "en" },
+    "body": { "type": "string", "minLength": 1 },
+    "data_items": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+    "withdraw_url": { "type": "string", "minLength": 1 },
+    "rights_url": { "type": "string", "minLength": 1 },
+    "complaint_info": { "type": "string", "minLength": 1 },
+    "contact": { "type": "string", "minLength": 1 },
+    "published_at": { "type": ["string", "null"], "format": "date-time" }
+  },
+  "additionalProperties": false
+}

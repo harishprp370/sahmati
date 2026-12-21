@@ -1,0 +1,75 @@
+{
+  "id": "consent-003",
+  "rules": [
+    "C-1",
+    "C-3",
+    "C-9"
+  ],
+  "title": "Withdraw appends a record, lists processors, and has() becomes false",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "notice.publish",
+      "args": {
+        "purpose_keys": [
+          "marketing"
+        ]
+      },
+      "save": "n1"
+    },
+    {
+      "op": "consent.grant",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      }
+    },
+    {
+      "op": "consent.withdraw",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "ok": true,
+        "record": {
+          "action": "withdraw"
+        },
+        "events": [
+          {
+            "event": "consent.withdrawn",
+            "purpose": "marketing",
+            "processors": [
+              "mailer"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "consent.has",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "value": false
+      }
+    },
+    {
+      "op": "consent.state",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "value": "withdrawn"
+      }
+    }
+  ]
+}

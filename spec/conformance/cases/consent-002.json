@@ -1,0 +1,26 @@
+{
+  "id": "consent-002",
+  "rules": [
+    "C-2"
+  ],
+  "title": "Grant fails without a published notice",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "consent.grant",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "ok": false,
+        "error": "NO_PUBLISHED_NOTICE"
+      }
+    }
+  ]
+}

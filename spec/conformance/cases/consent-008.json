@@ -1,0 +1,64 @@
+{
+  "id": "consent-008",
+  "rules": [
+    "C-8"
+  ],
+  "title": "Child-blocked purpose is never allowed for a child",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "notice.publish",
+      "args": {
+        "purpose_keys": [
+          "ads_tracking"
+        ]
+      }
+    },
+    {
+      "op": "principal.set",
+      "args": {
+        "principal": "c1",
+        "is_child": true
+      }
+    },
+    {
+      "op": "guardian.add",
+      "args": {
+        "principal": "c1",
+        "guardian": "p1",
+        "kind": "parent",
+        "verification_method": "existing_record",
+        "verified": true
+      },
+      "save": "g1"
+    },
+    {
+      "op": "consent.grant",
+      "args": {
+        "principal": "c1",
+        "purpose": "ads_tracking",
+        "actor": "guardian",
+        "actor_ref": "$g1.id"
+      },
+      "expect": {
+        "ok": false,
+        "error": "CHILD_BLOCKED_PURPOSE"
+      }
+    },
+    {
+      "op": "consent.has",
+      "args": {
+        "principal": "c1",
+        "purpose": "ads_tracking"
+      },
+      "expect": {
+        "value": false
+      }
+    }
+  ]
+}

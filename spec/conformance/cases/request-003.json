@@ -1,0 +1,66 @@
+{
+  "id": "request-003",
+  "rules": [
+    "R-2"
+  ],
+  "title": "Erasure request restricts the principal",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "notice.publish",
+      "args": {
+        "purpose_keys": [
+          "marketing"
+        ]
+      },
+      "save": "n1"
+    },
+    {
+      "op": "consent.grant",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "erasure",
+        "identity_method": "session"
+      },
+      "expect": {
+        "ok": true,
+        "events": [
+          "request.opened",
+          "principal.restricted"
+        ]
+      }
+    },
+    {
+      "op": "consent.has",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      },
+      "expect": {
+        "value": false
+      }
+    },
+    {
+      "op": "consent.has",
+      "args": {
+        "principal": "u1",
+        "purpose": "account"
+      },
+      "expect": {
+        "value": false
+      }
+    }
+  ]
+}

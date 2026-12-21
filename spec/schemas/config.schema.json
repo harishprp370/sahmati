@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sahmati.dev/spec/0.1/config.schema.json",
+  "title": "Sahmati config",
+  "type": "object",
+  "required": ["contact", "urls", "purposes"],
+  "properties": {
+    "contact": { "type": "string", "minLength": 1 },
+    "urls": {
+      "type": "object",
+      "required": ["withdraw", "rights"],
+      "properties": { "withdraw": { "type": "string" }, "rights": { "type": "string" } }
+    },
+    "complaint_info": { "type": "string" },
+    "locale": { "type": "string", "default": "en" },
+    "purposes": { "type": "object", "additionalProperties": { "$ref": "purpose.schema.json" } },
+    "processors": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "purposes"],
+        "properties": {
+          "name": { "type": "string" },
+          "purposes": { "type": "array", "items": { "type": "string" } },
+          "data_items": { "type": "array", "items": { "type": "string" } },
+          "contract_has_security_clause": { "type": "boolean", "default": false }
+        }
+      }
+    },
+    "consent": {
+      "type": "object",
+      "properties": {
+        "on_failure": { "enum": ["closed", "cache", "open"], "default": "closed" },
+        "cache_ttl_seconds": { "type": "integer", "minimum": 0, "default": 60 },
+        "record_retention_years": { "type": "integer", "minimum": 1, "default": 7 }
+      }
+    },
+    "children": { "type": "object", "properties": { "age_threshold": { "type": "integer", "minimum": 1, "maximum": 18, "default": 18 } } },
+    "requests": { "type": "object", "properties": { "response_days": { "type": "integer", "minimum": 1, "maximum": 90, "default": 30 } } },
+    "retention": {
+      "type": "object",
+      "properties": {
+        "log_hold_days": { "type": "integer", "minimum": 365, "default": 365 },
+        "rules_commencement": { "type": "string", "format": "date", "default": "2027-05-13" },
+        "inactivity": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean", "default": false },
+            "class": { "enum": ["ecommerce", "gaming", "social_media", null] },
+            "period_days": { "type": "integer", "minimum": 1, "default": 1095 },
+            "notice_hours": { "type": "integer", "minimum": 48, "default": 48 }
+          }
+        }
+      }
+    },
+    "breach": { "type": "object", "properties": { "report_hours": { "type": "integer", "minimum": 1, "maximum": 72, "default": 72 } } },
+    "erasure": { "type": "object", "properties": { "mode": { "enum": ["anonymise", "delete"], "default": "anonymise" } } },
+    "tenancy": { "type": "object", "properties": { "enabled": { "type": "boolean", "default": false } } }
+  }
+}

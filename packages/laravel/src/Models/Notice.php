@@ -1,0 +1,34 @@
+<?php
+
+namespace Sahmati\Laravel\Models;
+
+use LogicException;
+
+/**
+ * A versioned notice (Rule 3). Published notices are immutable (N-2).
+ */
+class Notice extends Model
+{
+    protected string $baseTable = 'notices';
+
+    protected $casts = [
+        'purpose_keys' => 'array',
+        'data_items' => 'array',
+        'version' => 'integer',
+        'published_at' => 'datetime',
+    ];
+
+    protected static function booted(): void
+    {
+        static::updating(function (Notice $notice) {
+            if ($notice->getOriginal('published_at') !== null) {
+                throw new LogicException('Published notices cannot be changed; publish a new version (N-2).');
+            }
+        });
+    }
+
+    public function covers(string $purposeKey): bool
+    {
+        return in_array($purposeKey, $this->purpose_keys, true);
+    }
+}
