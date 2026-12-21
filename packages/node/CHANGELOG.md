@@ -5,6 +5,7 @@
 - Rule 8(3) log holds are one row per resource (`resource`, `resource_hash`, unique per person); `migrate()` adds the columns and splits older holds.
 - The retention job pages every scan by id (500 rows), filters inactive people by cut-off date in SQL, and skips already-reported withdrawals in SQL.
 - Fixed: the table-prefix plugin also prefixed query aliases (`consents as c`), which broke the purpose-retention query. It now prefixes only Sahmati's own tables.
+- Fixed: `migrate()` failed on MySQL, which has no `CREATE INDEX IF NOT EXISTS`. Tests now run on MySQL 8.4 and Postgres 17 in CI.
 - New index `consents (principal_type, principal_id, purpose_key, at)`.
 
 ## 0.1.0 (unreleased)

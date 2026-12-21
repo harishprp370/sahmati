@@ -7,6 +7,10 @@ All notable changes to `sahmati/laravel`. This project follows [Semantic Version
 ### Upgrading from 0.1.0
 Run `php artisan sahmati:install` (or `vendor:publish --tag=sahmati-migrations`) and `php artisan migrate`. The new migration `update_sahmati_tables_0_2` only adds columns and indexes, and splits existing Rule 8(3) holds into one row per resource.
 
+### Fixed
+- The tables migration failed on MySQL: two default index names (`erasures`, `processor_notifications`) were over MySQL's 64-character limit. Principal and erasure indexes now have explicit short names. On SQLite or Postgres, an existing 0.1.0 install keeps its old index names and works as before.
+- Tests now run on MySQL 8.4 and Postgres 17 in CI, as well as SQLite.
+
 ### Changed (review, phase 3: scale)
 - Rule 8(3) log holds are one row per resource (`holds.resource`, `holds.resource_hash`, unique per person), so each resource is kept only as long as its own logs need, and concurrent logs no longer lose updates.
 - The retention job filters inactive people by cut-off date in SQL and streams every scan in chunks (`lazyById`), instead of loading whole tables. Withdrawals already reported or granted again are skipped in SQL, so they aren't rescanned every day.
