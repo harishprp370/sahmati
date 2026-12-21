@@ -21,7 +21,7 @@ First public release. Implements spec v0.1 (`spec/` in the repository) and passe
 - Commands: `sahmati:install`, `sahmati:validate`, `sahmati:sync`, `sahmati:deadlines`, `sahmati:retention`, `sahmati:processors`.
 
 ### Supported
-PHP 8.2–8.4, Laravel 11, 12 and 13.
+PHP 8.2–8.4, Laravel 11, 12 and 13 (Guzzle 7 or 8).
 
 ### Known limitations
 See "Known limitations" in the README: no multi-tenancy yet, one Rule 8(3) hold per person, no per-purpose exemptions for inactivity erasure, children must be marked by the app, consent record retention not enforced.
