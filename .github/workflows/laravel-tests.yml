@@ -96,4 +96,15 @@ jobs:
           coverage: none
       - run: composer update --prefer-dist --no-interaction --no-progress
       - name: Run tests (incl. spec conformance cases)
-        run: vendor/bin/pest
+        run: vendor/bin/pest --log-junit junit.xml
+      # Turn failures into annotations, so they show on the run page without signing in.
+      - name: Report failures
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          for case in ET.parse('junit.xml').iter('testcase'):
+              for f in list(case.iter('failure')) + list(case.iter('error')):
+                  msg = (case.get('name', '') + ': ' + (f.text or f.get('message', '')))[:1800]
+                  print('::error::' + msg.replace('%', '%25').replace('\r', '').replace('\n', '%0A'))
+          PY

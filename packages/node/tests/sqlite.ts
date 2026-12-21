@@ -61,7 +61,8 @@ function mysqlDb(): Kysely<any> {
   const mysql = require('mysql2') as typeof import('mysql2');
   const url = new URL(process.env.SAHMATI_TEST_DB_URL ?? 'mysql://root:root@127.0.0.1:3306/sahmati');
   const database = name();
-  const base = { host: url.hostname, port: Number(url.port || 3306), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password) };
+  const base = { host: url.hostname, port: Number(url.port || 3306), user: decodeURIComponent(url.username), password: decodeURIComponent(url.password),
+    allowPublicKeyRetrieval: true };   // CI's MySQL service over plain TCP; test credentials only
   return new Kysely<any>({
     dialect: new MysqlDialect({
       pool: async () => {
