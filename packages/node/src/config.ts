@@ -143,14 +143,8 @@ export function validateConfig(config: SahmatiConfig): string[] {
     errors.push('table_prefix may only contain letters, digits and underscores.');
   }
 
-  if (!['anonymise', 'delete'].includes(config.erasure?.mode)) errors.push('erasure.mode must be anonymise or delete.');
-  const age = config.children?.age_threshold;
-  if (typeof age !== 'number' || age < 1 || age > 18) errors.push('children.age_threshold must be between 1 and 18 (s.2(f), s.9(5)).');
-
   for (const [key, p] of Object.entries(config.purposes)) {
-    if (!/^[a-z][a-z0-9_]*$/.test(key)) errors.push(`purposes.${key}: key must be lowercase letters, digits or underscores.`);
     if (!p.name) errors.push(`purposes.${key}.name is required.`);
-    if (!p.description) errors.push(`purposes.${key}.description is required (Rule 3(b)(ii)).`);
     if (p.basis === 'consent' && p.legitimate_use) errors.push(`purposes.${key}: a consent purpose has no legitimate_use (P-1).`);
     if (p.basis === 'legitimate_use' && !LEGITIMATE_USES.includes(String(p.legitimate_use))) {
       errors.push(`purposes.${key}: legitimate_use must be one of ${LEGITIMATE_USES.join(', ')} (P-1).`);
