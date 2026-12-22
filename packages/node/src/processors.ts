@@ -229,7 +229,9 @@ export class Processors {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json', 'X-Sahmati-Event': row.event, 'X-Sahmati-Delivery': row.id, 'X-Sahmati-Timestamp': timestamp,
     };
-    if (notify.secret) headers['X-Sahmati-Signature'] = Processors.signature(notify.secret, timestamp, body);
+    // Never send personal data unsigned: the processor could not tell it from a forgery.
+    if (!notify.secret) throw new Error(`Processor '${row.processor}' has a webhook but no notify.secret; not sent.`);
+    headers['X-Sahmati-Signature'] = Processors.signature(notify.secret, timestamp, body);
     const response = await fetch(url, {
       method: 'POST', body, headers: { ...headers, ...(notify.headers ?? {}) },
       signal: AbortSignal.timeout((notify.timeout ?? 15) * 1000), redirect: 'error',

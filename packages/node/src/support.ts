@@ -10,7 +10,12 @@ export interface PrincipalRef {
 export type PrincipalLike = PrincipalRef | { id: string | number; type?: string };
 
 export function principalRef(p: PrincipalLike, defaultType = 'user'): PrincipalRef {
-  return { type: String(p.type ?? defaultType), id: String(p.id) };
+  const type = String(p.type ?? defaultType);
+  // A missing id would become "undefined" and an empty one would match too much: refuse both.
+  if (p.id === null || p.id === undefined || String(p.id).trim() === '' || type.trim() === '') {
+    throw new TypeError('A principal needs a type and an id (an unsaved user has no id yet).');
+  }
+  return { type, id: String(p.id) };
 }
 
 export function principalColumns(ref: PrincipalRef) {

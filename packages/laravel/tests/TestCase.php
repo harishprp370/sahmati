@@ -25,11 +25,13 @@ abstract class TestCase extends Orchestra
             ? ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']
             : array_merge($app['config']->get("database.connections.{$driver}"), [
                 'host' => getenv('DB_HOST') ?: '127.0.0.1',
-                'port' => getenv('DB_PORT') ?: ($driver === 'mysql' ? 3306 : 5432),
+                'port' => getenv('DB_PORT') ?: (in_array($driver, ['mysql', 'mariadb'], true) ? 3306 : 5432),
                 'database' => getenv('DB_DATABASE') ?: 'sahmati',
                 'username' => getenv('DB_USERNAME') ?: 'root',
                 'password' => getenv('DB_PASSWORD') ?: '',
             ]));
+        // DB_PREFIX: run everything on a connection with a table prefix (CI does this once).
+        $app['config']->set('database.connections.testing.prefix', getenv('DB_PREFIX') ?: '');
 
         // Use the shared conformance config from the spec as the base.
         $app['config']->set('sahmati', array_replace_recursive(
@@ -47,6 +49,7 @@ abstract class TestCase extends Orchestra
         $migration->up();
         (require __DIR__.'/../database/migrations/update_sahmati_tables_0_2.php.stub')->up();
         (require __DIR__.'/../database/migrations/update_sahmati_tables_0_3.php.stub')->up();
+        (require __DIR__.'/../database/migrations/update_sahmati_tables_0_4.php.stub')->up();
     }
 
     public static function specBaseConfig(): array

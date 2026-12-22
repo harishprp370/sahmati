@@ -1,6 +1,6 @@
 <?php
 
-// Sahmati configuration. Keys follow spec/config.md (spec v0.1).
+// Sahmati configuration. Keys follow spec/config.md (spec v0.2).
 // Not legal advice: check these values against the DPDP Act and Rules for your case.
 
 return [
@@ -64,6 +64,7 @@ return [
     'requests' => [
         'response_days' => 30,             // 1–90 (Rule 14(3))
         'max_open' => 10,                  // most requests one person may have open at once (R-9)
+        'max_per_day' => 20,               // most requests one person may open in 24 hours
         'export_days' => 30,               // access exports read as "expired" after this many days
     ],
 
@@ -104,11 +105,13 @@ return [
         'instant_access' => true,                    // answer access requests at once with the export
         // Rate limits per route group: any middleware string (a named limiter works too), or null for none.
         // Keyed by the signed-in user, else the IP: behind a proxy, configure TrustProxies.
+        // Per minute, per person (user id, or IP for guests), counted separately for each
+        // bucket. null = no limit; a string = your own middleware (e.g. 'throttle:my-limiter').
         'throttle' => [
-            'requests' => 'throttle:10,1',           // opening requests
-            'banner' => 'throttle:30,1',             // saving banner choices
-            'consents' => 'throttle:30,1',           // changing a consent
-            'reads' => 'throttle:120,1',             // GET banner (guests)
+            'requests' => 10,                        // opening requests
+            'banner' => 30,                          // saving banner choices
+            'consents' => 30,                        // changing a consent
+            'reads' => 120,                          // GET banner (guests)
         ],
     ],
 

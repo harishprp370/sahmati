@@ -33,15 +33,35 @@ jobs:
       - name: Split packages/laravel
         run: git subtree split --prefix=packages/laravel -b split-laravel
 
+      # A tag is published only if its own code passes and it is on main.
+      - name: Check the tag is on main
+        if: startsWith(github.ref, 'refs/tags/laravel-v')
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: shivammathur/setup-php@v2
+        if: startsWith(github.ref, 'refs/tags/laravel-v')
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_sqlite, sqlite3, intl
+          coverage: none
+      - name: Test the tagged code
+        if: startsWith(github.ref, 'refs/tags/laravel-v')
+        working-directory: packages/laravel
+        run: |
+          composer update --prefer-dist --no-interaction --no-progress
+          vendor/bin/pest
+
       - name: Push branch and tag to the mirror
         env:
           TOKEN: ${{ secrets.SPLIT_TOKEN }}
           REPO: ${{ vars.LARAVEL_SPLIT_REPO }}
         run: |
           remote="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
-          git push "$remote" split-laravel:main --force
           if [[ "$GITHUB_REF" == refs/tags/laravel-v* ]]; then
+            # Only the tag: an older tagged commit must not move the mirror's main back.
             version="${GITHUB_REF#refs/tags/laravel-}"
             git tag "$version" split-laravel
             git push "$remote" "refs/tags/$version"
+          else
+            # No --force: the split is deterministic, so main only ever moves forward.
+            git push "$remote" split-laravel:main
           fi

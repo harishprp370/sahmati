@@ -6,6 +6,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Sahmati\Laravel\Events\ProcessorNotificationFailed;
@@ -30,12 +31,25 @@ class SendProcessorNotification implements ShouldQueue
     public function handle(): void
     {
         $n = ProcessorNotification::query()->find($this->notificationId);
-        if ($n === null || $n->status === 'delivered') {
+        if ($n === null) {
             return;
         }
-        $n->increment('attempts');
-
         $notify = config("sahmati.processors.{$n->processor}.notify", []);
+
+        // Claim the row: a duplicate job (or one for a row already delivered or failed) finds it
+        // taken and does nothing, so one notification is sent once at a time.
+        $now = now();
+        $claimed = ProcessorNotification::query()->whereKey($n->id)->where('status', 'pending')
+            ->where(fn ($q) => $q->whereNull('claimed_until')->orWhere('claimed_until', '<', $now))
+            ->update([
+                'claimed_until' => $now->copy()->addSeconds(max(120, (int) ($notify['timeout'] ?? 15) + 60)),
+                'attempts' => DB::raw('attempts + 1'),
+                'updated_at' => $now,
+            ]);
+        if ($claimed !== 1) {
+            return;
+        }
+        $n->refresh();
 
         try {
             if (isset($notify['webhook'])) {
@@ -50,7 +64,14 @@ class SendProcessorNotification implements ShouldQueue
                 throw new RuntimeException("Processor '{$n->processor}' has no notify setting any more.");
             }
         } catch (Throwable $e) {
-            $n->update(['last_error' => mb_substr($e->getMessage(), 0, 2000)]);
+            // Release the claim and say when the retry is due, so `sahmati:processors --stuck`
+            // can tell a row waiting for its retry from one whose job was lost.
+            $backoff = $this->backoff();
+            ProcessorNotification::query()->whereKey($n->id)->where('status', 'pending')->update([
+                'last_error' => mb_substr($e->getMessage(), 0, 2000),
+                'claimed_until' => null,
+                'next_attempt_at' => now()->addSeconds($backoff[min($n->attempts, count($backoff)) - 1] ?? end($backoff)),
+            ]);
             if ($this->job === null || $this->job->getConnectionName() === 'sync') {
                 // No real queue: don't break the user's request; record it and stop.
                 $this->failed($e);
@@ -63,14 +84,24 @@ class SendProcessorNotification implements ShouldQueue
         // Delivered: keep the proof, drop identifiers (they are personal data).
         $payload = $n->payload;
         unset($payload['identifiers']);
-        $n->update(['status' => 'delivered', 'delivered_at' => now(), 'last_error' => null, 'payload' => $payload]);
+        $n->status = 'delivered';
+        $n->fill(['delivered_at' => now(), 'last_error' => null, 'payload' => $payload, 'claimed_until' => null, 'next_attempt_at' => null]);
+        // Only a pending row becomes delivered (the payload cast encrypts, so the model saves it).
+        if (ProcessorNotification::query()->whereKey($n->id)->where('status', 'pending')->update(['status' => 'delivered']) === 1) {
+            $n->save();
+        }
     }
 
     public function failed(?Throwable $e): void
     {
+        // Never turns a delivered row into failed: that would destroy the proof it was sent.
+        $updated = ProcessorNotification::query()->whereKey($this->notificationId)->where('status', 'pending')->update([
+            'status' => 'failed',
+            'claimed_until' => null,
+            'last_error' => mb_substr((string) $e?->getMessage(), 0, 2000),
+        ]);
         $n = ProcessorNotification::query()->find($this->notificationId);
-        if ($n !== null) {
-            $n->update(['status' => 'failed', 'last_error' => mb_substr((string) $e?->getMessage(), 0, 2000)]);
+        if ($updated === 1 && $n !== null) {
             event(new ProcessorNotificationFailed($n));
         }
     }
@@ -79,10 +110,12 @@ class SendProcessorNotification implements ShouldQueue
     {
         $body = json_encode($n->payload + ['delivery_id' => $n->id], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         $timestamp = (string) now()->getTimestamp();
-        $headers = ['X-Sahmati-Event' => $n->event, 'X-Sahmati-Delivery' => $n->id, 'X-Sahmati-Timestamp' => $timestamp];
-        if (! empty($notify['secret'])) {
-            $headers['X-Sahmati-Signature'] = ProcessorNotifier::signature($notify['secret'], $timestamp, $body);
+        if (empty($notify['secret'])) {
+            // Never send personal data unsigned: the processor could not tell it from a forgery.
+            throw new RuntimeException("Processor '{$n->processor}' has a webhook but no notify.secret; not sent.");
         }
+        $headers = ['X-Sahmati-Event' => $n->event, 'X-Sahmati-Delivery' => $n->id, 'X-Sahmati-Timestamp' => $timestamp,
+            'X-Sahmati-Signature' => ProcessorNotifier::signature($notify['secret'], $timestamp, $body)];
 
         $response = Http::withHeaders($headers + (array) ($notify['headers'] ?? []))
             ->timeout((int) ($notify['timeout'] ?? 15))

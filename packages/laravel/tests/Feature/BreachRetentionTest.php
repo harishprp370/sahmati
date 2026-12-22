@@ -181,3 +181,31 @@ it('sends a re-notice once per person (RN-1)', function () {
     expect($first)->toBe(2)->and($second)->toBe(0)->and($sent)->toHaveCount(2);
     Event::assertDispatchedTimes(NoticeDelivered::class, 2);
 });
+
+it('never erases someone whose inactivity warning failed to send (re-check 2.1)', function () {
+    config()->set('sahmati.retention.inactivity', ['enabled' => true, 'class' => 'ecommerce', 'period_days' => 1095, 'notice_hours' => 48]);
+    $this->travelTo('2027-06-01 00:00:00');
+    Sahmati::principals()->touch($this->ref);
+    $mailDown = true;
+    $sent = 0;
+    Event::listen(InactivityNotice::class, function () use (&$mailDown, &$sent) {
+        if ($mailDown) {
+            throw new RuntimeException('mail is down');
+        }
+        $sent++;
+    });
+
+    $this->travelTo('2030-05-29 12:00:00');
+    expect(Sahmati::retention()->run()['inactivity_notices'])->toBe(0);   // reported, not thrown
+    $this->travelTo('2030-06-02 00:00:00');                              // well past the period
+    Sahmati::retention()->run();
+    expect($this->member->fresh()->name)->toBe('Meera')                  // not erased: never warned
+        ->and(Sahmati::principals()->state($this->ref)->notified_inactivity_at)->toBeNull();
+
+    $mailDown = false;
+    Sahmati::retention()->run();                                         // the warning goes out now
+    expect($sent)->toBe(1)->and($this->member->fresh()->name)->toBe('Meera');
+    $this->travelTo('2030-06-04 00:00:01');                              // 48h after the real warning
+    Sahmati::retention()->run();
+    expect($this->member->fresh()->name)->toBeNull();
+});

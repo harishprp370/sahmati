@@ -73,8 +73,12 @@ class StorageSource
 
     private function expand(string $template, PrincipalRef $ref): string
     {
-        // Ids go into paths: refuse anything that could climb out of the folder.
-        $id = str_replace(['/', '\\', '..'], '_', $ref->id);
+        // Ids go into paths. Only plain ids: an empty id, "." or ".." would point at the folder
+        // that holds everyone's files, and separators could climb out of it.
+        $id = $ref->id;
+        if (preg_match('/\A[A-Za-z0-9_@+.-]{1,191}\z/', $id) !== 1 || trim($id, '.') === '') {
+            throw new \InvalidArgumentException("Principal id '{$id}' can't be used in a storage path: use letters, digits and _ @ + . - only.");
+        }
 
         return strtr($template, ['{id}' => $id, '{type}' => str_replace(['/', '\\'], '_', class_basename($ref->type))]);
     }

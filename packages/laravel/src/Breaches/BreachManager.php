@@ -7,6 +7,7 @@ use DateTimeInterface;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Model as Eloquent;
+use Illuminate\Support\Carbon;
 use InvalidArgumentException;
 use Sahmati\Laravel\Events\BreachRecorded;
 use Sahmati\Laravel\Events\BreachReportDueSoon;
@@ -146,7 +147,11 @@ class BreachManager
     /** Draft of the detailed Board report, Rule 7(2)(b)(i)–(vi) (B-4). */
     public function reportDraft(Breach $breach): array
     {
-        $notifications = $breach->notifications()->get();
+        // Aggregates in the database: a breach can reach every user, so never load each row.
+        $byChannel = $breach->notifications()->toBase()->selectRaw('channel, count(*) as n')->groupBy('channel')->pluck('n', 'channel')
+            ->map(fn ($n) => (int) $n)->all();
+        $span = $breach->notifications()->toBase()->selectRaw('min(sent_at) as first_at, max(sent_at) as last_at')->first();
+        $at = fn ($v) => $v === null ? null : Carbon::parse($v, 'UTC')->toIso8601ZuluString();
 
         return [
             'breach_id' => $breach->id,
@@ -166,10 +171,10 @@ class BreachManager
             'iv_findings_about_who_caused_it' => $breach->findings,
             'v_remediation' => $breach->remediation,
             'vi_notifications' => [
-                'count' => $notifications->count(),
-                'by_channel' => $notifications->countBy('channel')->all(),
-                'first_sent_at' => $notifications->min('sent_at')?->toIso8601ZuluString(),
-                'last_sent_at' => $notifications->max('sent_at')?->toIso8601ZuluString(),
+                'count' => array_sum($byChannel),
+                'by_channel' => $byChannel,
+                'first_sent_at' => $at($span?->first_at),
+                'last_sent_at' => $at($span?->last_at),
             ],
         ];
     }

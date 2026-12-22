@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 - 2026-12-22
+
+Implements spec 0.2.1 and passes all 38 conformance cases. Webhook processors now need `notify.secret` and an `https://` URL.
+
+- **R-10 (new):** a second erasure request while one is open is refused with `ERASURE_ALREADY_OPEN`.
+- **Retention job:** one failing step no longer stops the others; the error goes to `events.onError`.
+- **Principals:** a missing or empty id is refused (it became the string `"undefined"`, shared by every such caller).
+- **Webhooks need a secret and `https://`** (`http://localhost` allowed for testing). Unsigned webhooks are no longer sent.
 
 Fixed, from a release-readiness review:
 

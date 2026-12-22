@@ -78,6 +78,11 @@ class PersonalDataRegistry
             return $q->where($foreignKey ?? $model->getKeyName(), $ref->id);
         };
 
+        if ($name === null && isset($this->handlers[$model->getTable()])) {
+            // A second model() on one table (e.g. buyer_id and seller_id) would silently replace
+            // the first, and access and erasure would skip the first one's rows.
+            throw new InvalidArgumentException("{$class} is already registered as source '{$model->getTable()}'; give this one its own name, e.g. model({$class}::class, '{$foreignKey}', name: '...').");
+        }
         $name ??= $model->getTable();
 
         return $this->add(
@@ -233,7 +238,11 @@ class PersonalDataRegistry
     {
         $handler = $this->handlers[$name] ?? throw new InvalidArgumentException("Unknown personal data source '{$name}'.");
         $erased = Erasure::query()->where($ref->columns())->where('generation', $generation)->pluck('resource_hash')->flip();
-        $skip = fn (string $resource) => isset($erased[hash('sha256', $resource)]) || $this->holds->isHeld($ref, $resource);
+        // Holds are read once per source, not once per resource (a person with thousands of rows
+        // would otherwise cost thousands of queries). A hold added while this runs applies from
+        // the next source on; the request's own lock keeps that window short.
+        $holds = $this->holds->active($ref);
+        $skip = fn (string $resource) => isset($erased[hash('sha256', $resource)]) || $holds->contains(fn ($h) => $h->covers($resource));
 
         $new = [];
         foreach ((array) ($handler['erase'])($ref, $skip) as $resource) {

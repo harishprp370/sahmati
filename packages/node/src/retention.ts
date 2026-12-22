@@ -18,14 +18,23 @@ export class Retention {
   constructor(private ctx: Context, private principals: Principals, private personalData: PersonalData,
     private holds: Holds, private purposes: Purposes, private processors: Processors, private requests: Requests) {}
 
+  /** Runs every step; one that fails is reported to `events.onError` and counts 0, and the rest still run. */
   async run() {
+    const step = async (fn: () => Promise<number>) => {
+      try {
+        return await fn();
+      } catch (error) {
+        this.ctx.events.reportError(error);
+        return 0;
+      }
+    };
     return {
-      erased: await this.eraseReleased(),
-      retention_due: await this.purposeRetention(),
-      inactivity_notices: await this.inactivityNotices(),
-      inactivity_erased: await this.inactivityErasure(),
-      exports_expired: await this.requests.expireExports(),
-      pruned: await this.prune(),
+      erased: await step(() => this.eraseReleased()),
+      retention_due: await step(() => this.purposeRetention()),
+      inactivity_notices: await step(() => this.inactivityNotices()),
+      inactivity_erased: await step(() => this.inactivityErasure()),
+      exports_expired: await step(() => this.requests.expireExports()),
+      pruned: await step(() => this.prune()),
     };
   }
 

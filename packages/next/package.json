@@ -1,6 +1,6 @@
 {
   "name": "@sahmati/next",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "DPDP Act building blocks for Next.js (App Router): the Sahmati privacy API as route handlers, consent guards and activity tracking.",
   "keywords": [
     "dpdp",
@@ -57,7 +57,7 @@
     "lint:package": "publint --strict && attw --pack . --profile node16"
   },
   "peerDependencies": {
-    "@sahmati/node": "^0.2.0",
+    "@sahmati/node": "^0.2.1",
     "next": ">=14"
   },
   "peerDependenciesMeta": {

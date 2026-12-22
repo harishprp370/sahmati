@@ -48,4 +48,4 @@ When a person withdraws consent for a purpose a processor serves, it gets `instr
  "data_items":["email"],"purpose":"marketing","instruction":"stop_processing","at":"2027-06-01T10:00:00Z"}
 ```
 
-Headers: `X-Sahmati-Event`, `X-Sahmati-Delivery`, `X-Sahmati-Timestamp` and, with a secret, `X-Sahmati-Signature: sha256=HMAC_SHA256(secret, timestamp + "." + body)`. Receivers should check the signature and reject old timestamps.
+Headers: `X-Sahmati-Event`, `X-Sahmati-Delivery`, `X-Sahmati-Timestamp` and `X-Sahmati-Signature: sha256=HMAC_SHA256(secret, timestamp + "." + body)`. Receivers should check the signature and reject old timestamps. A webhook needs a `secret` and an `https://` URL (`http://localhost` is allowed for testing); `validate` reports any that lack them, and unsigned webhooks are never sent.

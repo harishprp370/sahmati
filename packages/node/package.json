@@ -1,6 +1,6 @@
 {
   "name": "@sahmati/node",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "DPDP Act building blocks for Node.js: consent, notices, rights requests, retention and breach records, inside your app.",
   "keywords": [
     "dpdp",

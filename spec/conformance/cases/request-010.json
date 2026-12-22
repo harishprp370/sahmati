@@ -1,0 +1,14 @@
+{
+  "id": "request-010",
+  "rules": ["R-10"],
+  "title": "Only one erasure request at a time; a new one is allowed once it is closed",
+  "steps": [
+    { "op": "clock.set", "args": { "at": "2027-06-01T10:00:00Z" } },
+    { "op": "request.open", "args": { "principal": "u1", "type": "erasure", "identity_method": "otp" }, "save": "e1", "expect": { "ok": true } },
+    { "op": "request.open", "args": { "principal": "u1", "type": "erasure", "identity_method": "otp" }, "expect": { "ok": false, "error": "ERASURE_ALREADY_OPEN" } },
+    { "op": "request.open", "args": { "principal": "u1", "type": "access", "identity_method": "otp" }, "expect": { "ok": true } },
+    { "op": "request.open", "args": { "principal": "u2", "type": "erasure", "identity_method": "otp" }, "expect": { "ok": true } },
+    { "op": "request.reject", "args": { "request": "$e1.id", "reason": "unverifiable" }, "expect": { "ok": true } },
+    { "op": "request.open", "args": { "principal": "u1", "type": "erasure", "identity_method": "otp" }, "expect": { "ok": true } }
+  ]
+}

@@ -210,8 +210,11 @@ describe('processor notifications (1.3)', () => {
   it('validates notify settings', () => {
     const errors = (notify: unknown) => validateConfig(resolveConfig({ ...config(), processors: { p: { name: 'P', notify } } } as never));
     expect(errors({ handler: 'x' })).toEqual([]);
-    expect(errors({ webhook: 'https://p.example/h' })).toEqual([]);
+    expect(errors({ webhook: 'https://p.example/h', secret: 's' })).toEqual([]);
+    expect(errors({ webhook: 'http://localhost:9000/h', secret: 's' })).toEqual([]);
     expect(errors({})).toEqual(['processors.p.notify needs exactly one of webhook or handler.']);
-    expect(errors({ webhook: 'ftp://x' })).toEqual(['processors.p.notify.webhook must be an http(s) URL.']);
+    expect(errors({ webhook: 'ftp://x' })).toEqual(['processors.p.notify.webhook must be an https:// URL (it carries personal data).']);
+    expect(errors({ webhook: 'http://p.example/h', secret: 's' })).toEqual(['processors.p.notify.webhook must be an https:// URL (it carries personal data).']);
+    expect(errors({ webhook: 'https://p.example/h' })).toEqual(['processors.p.notify.secret is required: unsigned webhooks can be forged.']);
   });
 });

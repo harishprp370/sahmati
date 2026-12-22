@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 - 2026-12-22
 
 First version, for `@sahmati/node` 0.2.1.
 

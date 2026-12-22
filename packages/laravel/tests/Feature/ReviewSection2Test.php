@@ -49,7 +49,7 @@ it('validates processor notify settings like Node', function () {
     config()->set('sahmati.processors.mailer.notify', ['webhook' => 'ftp://x', 'class' => 'X']);
     expect(Sahmati::validateConfig())->toContain('processors.mailer.notify needs exactly one of webhook or class.');
     config()->set('sahmati.processors.mailer.notify', ['webhook' => 'not a url', 'timeout' => 0]);
-    expect(Sahmati::validateConfig())->toContain('processors.mailer.notify.webhook must be an http(s) URL.')
+    expect(Sahmati::validateConfig())->toContain('processors.mailer.notify.webhook must be an https:// URL (it carries personal data).')
         ->toContain('processors.mailer.notify.timeout must be a positive number of seconds.');
 });
 

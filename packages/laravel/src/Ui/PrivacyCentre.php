@@ -136,8 +136,24 @@ class PrivacyCentre
             $this->consents->check($principal, $purpose, $grant ? 'grant' : 'deny', array_filter(['notice_id' => $grant ? ($noticeIds[$purpose] ?? null) : null]));
         }
         DB::transaction(function () use ($principal, $offered, $chosen, $request, $source, $noticeIds) {
+            $options = ['source' => $source, 'ip' => $request->ip(), 'user_agent' => substr((string) $request->userAgent(), 0, 255)];
             foreach ($offered as $purpose) {
-                $this->setConsent($principal, $purpose, in_array($purpose, $chosen, true) ? 'grant' : 'deny', $request, $source, $noticeIds[$purpose] ?? null);
+                $grant = in_array($purpose, $chosen, true);
+                $noticeId = $noticeIds[$purpose] ?? null;
+                // The same answer again adds nothing to the proof: don't store it (a banner can be
+                // posted over and over). A grant under a newer notice is new, so it is kept.
+                $last = $this->consents->history($principal, $purpose, 1)->first();
+                $same = $grant
+                    ? $last?->action === Consent::GRANT && ($noticeId === null || $last->notice_id === $noticeId)
+                    : in_array($last?->action, [Consent::DENY, Consent::WITHDRAW], true);
+                if ($same) {
+                    continue;
+                }
+                // No check against the purposes the screens offer: apps call this from their own
+                // forms (sign-up) with their own purposes; check() above has validated each one.
+                $grant
+                    ? $this->consents->grant($principal, $purpose, $options + array_filter(['notice_id' => $noticeId]))
+                    : $this->consents->deny($principal, $purpose, $options);
             }
         });
     }
@@ -172,7 +188,7 @@ class PrivacyCentre
             'due_at' => $r->due_at->toIso8601ZuluString(),
             'completed_at' => $r->completed_at?->toIso8601ZuluString(),
             'rejected_reason' => $r->rejected_reason,
-            'downloadable' => $r->type === 'access' && $r->status === 'completed' && is_array($r->response['export'] ?? null),
+            'downloadable' => $r->exportAvailable(),
         ];
     }
 }

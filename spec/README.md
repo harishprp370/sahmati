@@ -1,4 +1,4 @@
-# Sahmati Spec v0.2.0
+# Sahmati Spec v0.2.1
 
 This spec defines what every Sahmati package (Laravel, Node, later others) must store, do and emit, so all ports behave the same.
 

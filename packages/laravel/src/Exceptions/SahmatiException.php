@@ -34,6 +34,8 @@ class SahmatiException extends RuntimeException
     /** R-9: the person already has requests.max_open requests open. */
     public const TOO_MANY_OPEN_REQUESTS = 'TOO_MANY_OPEN_REQUESTS';
 
+    public const ERASURE_ALREADY_OPEN = 'ERASURE_ALREADY_OPEN';
+
     /** B-5: the breach is not in a state that allows this (e.g. closing an unreported breach). */
     public const BREACH_STATE = 'BREACH_STATE';
 

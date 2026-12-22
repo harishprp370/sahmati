@@ -23,10 +23,10 @@ Packagist reads `composer.json` from a repository root, so `packages/laravel` is
 2. Move the `unreleased` section in `packages/laravel/CHANGELOG.md` to the version and date, and commit.
 3. Tag and push:
    ```bash
-   git tag laravel-v0.2.0
-   git push origin laravel-v0.2.0
+   git tag laravel-v0.2.1
+   git push origin laravel-v0.2.1
    ```
-   The split workflow copies it to the mirror as `v0.2.0`; Packagist picks it up within a minute.
+   The split workflow copies it to the mirror as `v0.2.1`; Packagist picks it up within a minute.
 4. Check: `composer require sahmati/laravel:^0.2` in a fresh Laravel app.
 5. Create a GitHub release on this repo from the tag, pasting the changelog section.
 
@@ -53,8 +53,8 @@ Packagist reads `composer.json` from a repository root, so `packages/laravel` is
 3. Check the package locally: `npm run lint:package` (publint and are-the-types-wrong on the packed tarball).
 4. Tag and push; the tag's version must match `package.json`:
    ```bash
-   git tag node-v0.2.0        # or widgets-v0.2.0
-   git push origin node-v0.2.0
+   git tag node-v0.2.1        # or widgets-v0.2.1
+   git push origin node-v0.2.1
    ```
 5. Check: `npm view @sahmati/node version`, then install it in a fresh app (ESM and `require()`).
 6. Create a GitHub release from the tag, pasting the changelog section.

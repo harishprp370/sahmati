@@ -59,4 +59,17 @@ class DataRequest extends Model
     {
         return in_array($this->status, ['completed', 'rejected'], true);
     }
+
+    /**
+     * The access export can still be downloaded: checked at read time, so an export older
+     * than requests.export_days is never served, even if the retention job has not run.
+     */
+    public function exportAvailable(): bool
+    {
+        $days = max(1, (int) config('sahmati.requests.export_days', 30));
+
+        return $this->type === 'access' && $this->status === 'completed'
+            && is_array($this->response['export'] ?? null)
+            && $this->completed_at !== null && $this->completed_at->greaterThan(now()->subDays($days));
+    }
 }

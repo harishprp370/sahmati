@@ -72,7 +72,7 @@ class PrivacyCentreController extends Controller
     public function download(Request $request, string $id): JsonResponse
     {
         $req = $this->centre->ownRequest($request->user(), $id);
-        abort_unless($req->type === 'access' && is_array($req->response['export'] ?? null), 404);
+        abort_unless($req->exportAvailable(), 404);
 
         return response()->json($req->response, 200, [
             'Content-Disposition' => 'attachment; filename="my-data-'.$req->created_at->format('Y-m-d').'.json"',
@@ -91,7 +91,7 @@ class PrivacyCentreController extends Controller
     /** Cookie/tracking banner choice, for guests and signed-in people. */
     public function banner(Request $request): RedirectResponse
     {
-        $data = $request->validate(['choice' => 'required|in:accept,reject,custom', 'purposes' => 'array']);
+        $data = $request->validate(['choice' => 'required|in:accept,reject,custom', 'purposes' => 'array', 'purposes.*' => 'string']);
         $offered = $this->centre->bannerPurposes();
         $chosen = match ($data['choice']) {
             'accept' => $offered,

@@ -3,14 +3,14 @@
 use Illuminate\Support\Facades\Route;
 use Sahmati\Laravel\Http\Controllers\AdminController;
 use Sahmati\Laravel\Http\Controllers\PrivacyCentreController;
+use Sahmati\Laravel\Http\Throttle;
 
 // Loaded by Route::sahmati(). Change paths and middleware in config('sahmati.ui').
 
 $ui = config('sahmati.ui');
-// Rate limits from config('sahmati.ui.throttle'): any middleware string (e.g. a named limiter,
-// 'throttle:sahmati-banner'), or null for none. Laravel's limiter uses the cache store, so it is
-// shared across servers when the cache is.
-$throttle = fn (string $bucket) => array_filter([($ui['throttle'] ?? [])[$bucket] ?? null]);
+// Rate limits per bucket and person (see Sahmati\Laravel\Http\Throttle), from
+// config('sahmati.ui.throttle') with defaults in code.
+$throttle = fn (string $bucket) => Throttle::middleware($bucket);
 
 Route::middleware($ui['middleware'] ?? ['web'])->name('sahmati.')->group(function () use ($ui, $throttle) {
     $prefix = $ui['prefix'] ?? 'privacy';

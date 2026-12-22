@@ -13,7 +13,12 @@ final class PrincipalRef
     public function __construct(
         public readonly string $type,
         public readonly string $id,
-    ) {}
+    ) {
+        // An empty id would match nothing, or, in a path or pattern, everyone.
+        if (trim($type) === '' || trim($id) === '') {
+            throw new \InvalidArgumentException('A principal needs a type and an id; an unsaved model has no id yet.');
+        }
+    }
 
     public static function from(Model|self|array $principal): self
     {

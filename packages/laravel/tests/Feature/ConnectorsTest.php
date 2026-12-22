@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Sahmati\Laravel\Concerns\HasPersonalData;
@@ -83,8 +84,21 @@ it('cannot be tricked into another folder by the id', function () {
     Storage::disk('s3')->put('uploads/secret.txt', 'x');
     Sahmati::personalData()->storage('files', disk: 's3', paths: ['uploads/{id}.txt']);
 
-    $files = (new StorageSource('s3', ['uploads/{id}.txt']))->files(new PrincipalRef(ConnUser::class, '../uploads/secret'));
-    expect($files)->toBe([]);
+    expect(fn () => (new StorageSource('s3', ['uploads/{id}.txt']))->files(new PrincipalRef(ConnUser::class, '../uploads/secret')))
+        ->toThrow(InvalidArgumentException::class);
+});
+
+it('never matches everyone\'s files for an empty or dot id (re-check 2.5)', function () {
+    Storage::fake('s3');
+    foreach (['5', '6', '7'] as $id) {
+        Storage::disk('s3')->put("uploads/{$id}/a.txt", 'x');
+    }
+    $source = new StorageSource('s3', ['uploads/{id}/']);
+
+    expect(fn () => new PrincipalRef(ConnUser::class, ''))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $source->files(new PrincipalRef(ConnUser::class, '.')))->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $source->files(new PrincipalRef(ConnUser::class, '..')))->toThrow(InvalidArgumentException::class)
+        ->and($source->files(new PrincipalRef(ConnUser::class, '6')))->toBe(['uploads/6/a.txt']);
 });
 
 // --- HTTP data source -------------------------------------------------------
@@ -167,7 +181,7 @@ it('captures identifiers before erasure', function () {
 it('records failures without breaking the request, and retries', function () {
     Event::fake([ProcessorNotificationFailed::class]);
     Http::fake(['mail.test/*' => Http::sequence()->push('down', 503)->push(['ok' => true])]);
-    config()->set('sahmati.processors.mailer.notify', ['webhook' => 'https://mail.test/hook']);
+    config()->set('sahmati.processors.mailer.notify', ['webhook' => 'https://mail.test/hook', 'secret' => 's']);
 
     Sahmati::consent($this->user, 'marketing')->grant();
     Sahmati::consent($this->user, 'marketing')->withdraw();   // no exception reaches the app
@@ -217,4 +231,56 @@ it('writes no notification when the withdrawal rolls back (PN-4)', function () {
     } catch (RuntimeException) {
     }
     expect(ProcessorNotification::query()->count())->toBe(0)->and(FakeNotifier::$seen)->toBe([]);
+});
+
+// --- Re-check 2.4: webhook delivery ------------------------------------------
+
+it('queues a stuck row once however often the sweep runs, and finds rows whose retry job was lost', function () {
+    config()->set('sahmati.processors.mailer.notify', ['class' => FakeNotifier::class]);
+    Queue::fake();
+    Sahmati::consent($this->user, 'marketing')->grant();
+    Sahmati::consent($this->user, 'marketing')->withdraw();   // saved, its job "lost" (fake queue)
+    $n = ProcessorNotification::query()->sole();
+
+    $this->travel(20)->minutes();
+    expect(Sahmati::processors()->sendStuck())->toBe(1)
+        ->and(Sahmati::processors()->sendStuck())->toBe(0)         // a backlog: not queued again
+        ->and(Sahmati::processors()->sendStuck())->toBe(0);
+
+    // A failed attempt whose retry job was lost: due an hour ago.
+    $n->forceFill(['attempts' => 2, 'next_attempt_at' => now()->subHour()])->save();
+    expect(Sahmati::processors()->sendStuck())->toBe(1);
+    Queue::assertPushed(SendProcessorNotification::class, 3);
+});
+
+it('sends once when two jobs run for one row, and a late failure never undoes a delivery', function () {
+    config()->set('sahmati.processors.mailer.notify', ['class' => FakeNotifier::class]);
+    Sahmati::consent($this->user, 'marketing')->grant();
+    Sahmati::consent($this->user, 'marketing')->withdraw();   // sync queue: sent now
+    $n = ProcessorNotification::query()->sole();
+
+    (new SendProcessorNotification($n->id))->handle();          // a duplicate job
+    (new SendProcessorNotification($n->id))->failed(new RuntimeException('dup timed out'));
+
+    expect(FakeNotifier::$seen)->toHaveCount(1)
+        ->and($n->fresh()->status)->toBe('delivered')
+        ->and($n->fresh()->attempts)->toBe(1);
+});
+
+it('reads identifiers again for each change, not from an earlier one in the same process', function () {
+    config()->set('sahmati.processors.mailer.notify', ['class' => FakeNotifier::class]);
+    Sahmati::processors()->identifyUsing(fn (PrincipalRef $ref) => ['email' => ConnUser::find($ref->id)?->email]);
+
+    Sahmati::consent($this->user, 'marketing')->grant();
+    Sahmati::consent($this->user, 'marketing')->withdraw();
+    $this->user->update(['email' => 'asha.new@example.test']);
+    Sahmati::consent($this->user, 'marketing')->grant();
+    Sahmati::consent($this->user, 'marketing')->withdraw();
+
+    expect(array_column(array_column(FakeNotifier::$seen, 'identifiers'), 'email'))->toBe(['asha@example.test', 'asha.new@example.test']);
+});
+
+it('refuses a second unnamed source on the same table instead of replacing the first (re-check 5.2.1)', function () {
+    expect(fn () => Sahmati::personalData()->model(ConnUser::class, 'owner_id'))->toThrow(InvalidArgumentException::class, 'its own name');
+    Sahmati::personalData()->model(ConnUser::class, 'owner_id', name: 'conn_users_owned');   // named: fine
 });

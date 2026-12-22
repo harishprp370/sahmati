@@ -6,7 +6,7 @@ use Illuminate\Console\Command;
 
 class InstallCommand extends Command
 {
-    protected $signature = 'sahmati:install {--force : Overwrite published files}';
+    protected $signature = 'sahmati:install {--force : Overwrite published migrations (config is never overwritten)}';
 
     protected $description = 'Publish the Sahmati config and migrations';
 
@@ -14,8 +14,10 @@ class InstallCommand extends Command
     {
         $this->components->info('Installing Sahmati (DPDP building blocks).');
 
-        $this->callSilently('vendor:publish', ['--tag' => 'sahmati-config', '--force' => $this->option('force')]);
-        $this->components->task('Published config/sahmati.php');
+        // Never overwrite the app's config: it holds its purposes, notices and processors.
+        // --force refreshes the migrations only.
+        $this->callSilently('vendor:publish', ['--tag' => 'sahmati-config']);
+        $this->components->task('Published config/sahmati.php (kept as it is if it exists)');
 
         $this->callSilently('vendor:publish', ['--tag' => 'sahmati-migrations', '--force' => $this->option('force')]);
         $this->components->task('Published migrations');

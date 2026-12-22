@@ -1,0 +1,81 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+// Changes from the 0.2.1 re-check (equal to the Node package where both have the table):
+// - processor_notifications.claimed_until and next_attempt_at: a send job claims its row, so
+//   duplicate jobs send once, and rows whose job was lost after a failed attempt are found again.
+// - the notice delivery index takes the table prefix, so two installs can share a database.
+// - people erased for inactivity by 0.1.0 get inactivity_erased_at, so the retention job
+//   finishes their erasure when their holds end.
+// - indexes for the daily retention job.
+// Every step is guarded: the migration can run again after stopping half way.
+return new class extends Migration
+{
+    private function t(string $name): string
+    {
+        return config('sahmati.table_prefix', 'sahmati_').$name;
+    }
+
+    private function hasIndex(string $table, string $name): bool
+    {
+        return collect(Schema::getIndexes($table))->contains(fn (array $i) => strcasecmp($i['name'], $name) === 0);
+    }
+
+    private function index(string $table, array $columns, string $name): void
+    {
+        if (! $this->hasIndex($this->t($table), $this->t($table).$name)) {
+            Schema::table($this->t($table), fn (Blueprint $t) => $t->index($columns, $this->t($table).$name));
+        }
+    }
+
+    public function up(): void
+    {
+        $notifications = $this->t('processor_notifications');
+        if (! Schema::hasColumn($notifications, 'claimed_until')) {
+            Schema::table($notifications, function (Blueprint $table) {
+                $table->dateTime('claimed_until')->nullable();
+                $table->dateTime('next_attempt_at')->nullable();
+            });
+        }
+
+        $deliveries = $this->t('notice_deliveries');
+        if ($this->hasIndex($deliveries, 'sahmati_delivery_once') && ! $this->hasIndex($deliveries, $deliveries.'_once')) {
+            Schema::table($deliveries, fn (Blueprint $t) => $t->renameIndex('sahmati_delivery_once', $deliveries.'_once'));
+        }
+
+        // 0.1.0 erased inactive people (restricted, warned, no erasure request) without a marker.
+        $requests = DB::table($this->t('data_requests'))->select('principal_id')->where('type', 'erasure')
+            ->whereColumn('principal_type', $this->t('principal_states').'.principal_type')
+            ->whereColumn('principal_id', $this->t('principal_states').'.principal_id');
+        DB::table($this->t('principal_states'))
+            ->whereNull('inactivity_erased_at')->whereNull('anonymised_at')
+            ->whereNotNull('restricted_at')->whereNotNull('notified_inactivity_at')
+            ->whereNotExists($requests)
+            ->update(['inactivity_erased_at' => DB::raw('restricted_at')]);
+
+        $this->index('consents', ['purpose_key', 'action', 'at'], '_purpose_action_index');
+        $this->index('principal_states', ['last_activity_at'], '_activity_index');
+        $this->index('principal_states', ['restricted_at'], '_restricted_index');
+        $this->index('data_requests', ['status', 'completed_at'], '_status_completed_index');
+        $this->index('processor_notifications', ['status', 'next_attempt_at'], '_due_index');
+    }
+
+    public function down(): void
+    {
+        foreach ([
+            ['processor_notifications', '_due_index'], ['data_requests', '_status_completed_index'],
+            ['principal_states', '_restricted_index'], ['principal_states', '_activity_index'], ['consents', '_purpose_action_index'],
+        ] as [$table, $name]) {
+            if ($this->hasIndex($this->t($table), $this->t($table).$name)) {
+                Schema::table($this->t($table), fn (Blueprint $t) => $t->dropIndex($this->t($table).$name));
+            }
+        }
+        if (Schema::hasColumn($this->t('processor_notifications'), 'claimed_until')) {
+            Schema::table($this->t('processor_notifications'), fn (Blueprint $t) => $t->dropColumn(['claimed_until', 'next_attempt_at']));
+        }
+    }
+};

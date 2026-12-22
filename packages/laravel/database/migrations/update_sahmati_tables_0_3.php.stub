@@ -19,6 +19,12 @@ return new class extends Migration
         return config('sahmati.table_prefix', 'sahmati_').$name;
     }
 
+    /** Guards, so a migration that stopped half way (MySQL has no transactional DDL) can run again. */
+    private function hasIndex(string $table, string $name): bool
+    {
+        return collect(Schema::getIndexes($table))->contains(fn (array $i) => strcasecmp($i['name'], $name) === 0);
+    }
+
     public function up(): void
     {
         if (! Schema::hasColumn($this->t('notices'), 'scope_hash')) {
@@ -32,18 +38,44 @@ return new class extends Migration
                     ->update(['scope_hash' => NoticeManager::scopeHash($n->locale, (array) json_decode((string) $n->purpose_keys, true))]);
             }
         });
-        Schema::table($this->t('notices'), function (Blueprint $table) {
-            $table->unique(['scope_hash', 'version'], $this->t('notices').'_scope_version_unique');
-        });
+        // Older releases could publish two notices with one version at the same moment: give the
+        // later ones the next free versions first (ids, and so consent links, don't change).
+        DB::table($this->t('notices'))->select(['scope_hash'])->groupBy('scope_hash', 'version')->havingRaw('count(*) > 1')
+            ->pluck('scope_hash')->unique()->each(function ($scope) {
+                $rows = DB::table($this->t('notices'))->where('scope_hash', $scope)->orderBy('version')->orderBy('published_at')->orderBy('id')->get(['id', 'version']);
+                $next = (int) $rows->max('version');
+                $seen = [];
+                foreach ($rows as $row) {
+                    if (! isset($seen[$row->version])) {
+                        $seen[$row->version] = true;
 
-        Schema::table($this->t('consents'), function (Blueprint $table) {
-            $table->unsignedInteger('seq')->nullable();
-            $table->unique(['principal_type', 'principal_id', 'purpose_key', 'seq'], $this->t('consents').'_seq_unique');
-        });
+                        continue;
+                    }
+                    DB::table($this->t('notices'))->where('id', $row->id)->update(['version' => ++$next]);
+                }
+            });
+        if (! $this->hasIndex($this->t('notices'), $this->t('notices').'_scope_version_unique')) {
+            Schema::table($this->t('notices'), function (Blueprint $table) {
+                $table->unique(['scope_hash', 'version'], $this->t('notices').'_scope_version_unique');
+            });
+        }
 
-        Schema::table($this->t('data_requests'), function (Blueprint $table) {
-            $table->string('handled_by', 191)->nullable();
-        });
+        if (! Schema::hasColumn($this->t('consents'), 'seq')) {
+            Schema::table($this->t('consents'), function (Blueprint $table) {
+                $table->unsignedInteger('seq')->nullable();
+            });
+        }
+        if (! $this->hasIndex($this->t('consents'), $this->t('consents').'_seq_unique')) {
+            Schema::table($this->t('consents'), function (Blueprint $table) {
+                $table->unique(['principal_type', 'principal_id', 'purpose_key', 'seq'], $this->t('consents').'_seq_unique');
+            });
+        }
+
+        if (! Schema::hasColumn($this->t('data_requests'), 'handled_by')) {
+            Schema::table($this->t('data_requests'), function (Blueprint $table) {
+                $table->string('handled_by', 191)->nullable();
+            });
+        }
     }
 
     public function down(): void

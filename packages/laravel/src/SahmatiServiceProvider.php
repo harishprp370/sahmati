@@ -17,6 +17,7 @@ use Sahmati\Laravel\Consent\ConsentLedger;
 use Sahmati\Laravel\Consent\ConsentMemo;
 use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Http\Middleware\RequireConsent;
+use Sahmati\Laravel\Http\Throttle;
 use Sahmati\Laravel\Logs\ProcessingLogger;
 use Sahmati\Laravel\Notices\NoticeManager;
 use Sahmati\Laravel\Notices\NoticeMemo;
@@ -41,6 +42,7 @@ class SahmatiServiceProvider extends PackageServiceProvider
                 'create_sahmati_tables',
                 'update_sahmati_tables_0_2',
                 'update_sahmati_tables_0_3',
+                'update_sahmati_tables_0_4',
             ])
             ->hasCommands([
                 InstallCommand::class,
@@ -75,6 +77,7 @@ class SahmatiServiceProvider extends PackageServiceProvider
     public function packageBooted(): void
     {
         $this->app->make(Router::class)->aliasMiddleware('sahmati.consent', RequireConsent::class);
+        Throttle::register();   // named rate limiters for the routes (re-check 2.6)
 
         // <x-sahmati::consent-form />, <x-sahmati::banner />
         Blade::anonymousComponentPath(__DIR__.'/../resources/views/components', 'sahmati');

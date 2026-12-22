@@ -2,14 +2,14 @@
 
 use Illuminate\Support\Facades\Route;
 use Sahmati\Laravel\Http\Controllers\ApiController;
+use Sahmati\Laravel\Http\Throttle;
 
 // Loaded by Route::sahmatiApi(). JSON API for SPAs and mobile apps.
 
 $ui = config('sahmati.ui');
-// Rate limits from config('sahmati.ui.throttle'): any middleware string (e.g. a named limiter,
-// 'throttle:sahmati-banner'), or null for none. Laravel's limiter uses the cache store, so it is
-// shared across servers when the cache is.
-$throttle = fn (string $bucket) => array_filter([($ui['throttle'] ?? [])[$bucket] ?? null]);
+// Rate limits per bucket and person (see Sahmati\Laravel\Http\Throttle), from
+// config('sahmati.ui.throttle') with defaults in code.
+$throttle = fn (string $bucket) => Throttle::middleware($bucket);
 
 Route::get(($ui['api_prefix'] ?? 'api/privacy').'/notice/{purpose}', [ApiController::class, 'notice'])
     ->middleware(['api', 'cache.headers:no_store;private'])->name('sahmati.api.notice');

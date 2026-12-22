@@ -2,13 +2,13 @@
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `spec_version` | string | `0.2.0` | Read-only |
+| `spec_version` | string | `0.2.1` | Read-only |
 | `contact` | string | required | DPO / contact person (Rule 9) |
 | `urls.withdraw`, `urls.rights` | string | required | Used in notices (Rule 3(c)) |
 | `complaint_info` | string | text about the Data Protection Board | Rule 3(c)(iii) |
 | `locale` | string | `en` | |
 | `purposes` | map key → purpose | `{}` | See data model. Keys are lowercase letters, digits and `_`, starting with a letter; every purpose needs `name`, `description` (Rule 3(b)(ii)) and at least one data item |
-| `processors` | map key → processor | `{}` | `name`, `purposes[]`, `data_items[]`, and optional `notify`: `{webhook, secret?, headers?, timeout?}` or a port channel (Laravel `class`, Node `handler`) — exactly one (PN-1) |
+| `processors` | map key → processor | `{}` | `name`, `purposes[]`, `data_items[]`, and optional `notify`: `{webhook, secret, headers?, timeout?}` (webhook: `https://`, or `http://` to localhost only; `secret` required, PN-1) or a port channel (Laravel `class`, Node `handler`) — exactly one (PN-1) |
 | `consent.on_failure` | `closed` \| `cache` \| `open` | `closed` | G-3 |
 | `consent.cache_ttl_seconds` | int | 60 | |
 | `consent.record_retention_years` | int | 7 | D-026. Not used yet in 0.x |

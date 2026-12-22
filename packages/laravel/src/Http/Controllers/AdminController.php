@@ -115,8 +115,8 @@ class AdminController extends Controller
         $data = $request->validate([
             'action' => 'required|in:initial_notice,extend,report,close',
             'until' => 'required_if:action,extend|nullable|date',
-            'cause' => 'nullable|string', 'mitigation' => 'nullable|string',
-            'remediation' => 'nullable|string', 'findings' => 'nullable|string',
+            'cause' => 'nullable|string|max:10000', 'mitigation' => 'nullable|string|max:10000',
+            'remediation' => 'nullable|string|max:10000', 'findings' => 'nullable|string|max:10000',
         ]);
 
         try {
@@ -127,7 +127,8 @@ class AdminController extends Controller
                 'close' => $breaches->close($breach),
                 default => throw new \InvalidArgumentException('Unknown action.'),
             };
-        } catch (\InvalidArgumentException $e) {
+        } catch (\InvalidArgumentException|SahmatiException $e) {
+            // e.g. closing a breach twice: say so to staff rather than a 500.
             return back()->with('sahmati.error', $e->getMessage());
         }
 

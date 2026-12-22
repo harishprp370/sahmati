@@ -67,16 +67,30 @@ class RequestManager
         }
         $ref = PrincipalRef::from($principal);
         $max = max(1, (int) $this->config->get('sahmati.requests.max_open', 10));
+        $perDay = max(1, (int) $this->config->get('sahmati.requests.max_per_day', 20));
         $this->principals->set($ref, []);   // the state row exists before the transaction
 
         // The request and the restriction are saved together (R-2); events go out after commit.
-        $request = DB::transaction(function () use ($ref, $type, $actor, $identityMethod, $details, $max) {
+        $request = DB::transaction(function () use ($ref, $type, $actor, $identityMethod, $details, $max, $perDay) {
             // R-9: a cap on open requests per person, so one account can't flood the queue. The
             // person's state row is locked first, so parallel opens count one after another.
             PrincipalState::query()->where($ref->columns())->lockForUpdate()->first();
             if (DataRequest::query()->where($ref->columns())->whereNotIn('status', ['completed', 'rejected'])->count() >= $max) {
                 throw SahmatiException::make(SahmatiException::TOO_MANY_OPEN_REQUESTS,
                     "This person already has {$max} open requests; close some before opening more (R-9).");
+            }
+            // Access requests close at once, so R-9 alone never stops a loop that stores a full
+            // export each time: also cap how many one person opens a day.
+            if (DataRequest::query()->where($ref->columns())->where('created_at', '>', now()->subDay())->count() >= $perDay) {
+                throw SahmatiException::make(SahmatiException::TOO_MANY_OPEN_REQUESTS,
+                    "This person has opened {$perDay} requests in the last 24 hours; try again later.");
+            }
+            // R-10: one erasure at a time, so data is erased and processors are told once.
+            if ($type === 'erasure') {
+                $open = DataRequest::query()->where($ref->columns())->where('type', 'erasure')->whereNotIn('status', ['completed', 'rejected'])->value('id');
+                if ($open !== null) {
+                    throw SahmatiException::make(SahmatiException::ERASURE_ALREADY_OPEN, "This person already has an open erasure request ({$open}) (R-10).");
+                }
             }
             $request = DataRequest::query()->create($ref->columns() + [
                 'type' => $type,

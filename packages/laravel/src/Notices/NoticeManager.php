@@ -124,12 +124,16 @@ class NoticeManager
             $notice = Notice::query()
                 ->whereNotNull('published_at')
                 ->where('locale', $try)
-                ->whereJsonContains('purpose_keys', $purposeKey)
+                // A text match, not whereJsonContains (that breaks on SQLite with a prefixed
+                // connection). LIKE escapes differ between databases, so '_' and '%' stay
+                // wildcards and covers() picks the first notice that really lists the purpose.
+                ->where('purpose_keys', 'like', '%'.json_encode($purposeKey).'%')
                 ->orderByDesc('published_at')
                 ->orderByDesc('version')
-                ->first();
+                ->cursor()
+                ->first(fn (Notice $n) => $n->covers($purposeKey));
 
-            if ($notice?->covers($purposeKey)) {
+            if ($notice !== null) {
                 return $notice;
             }
         }

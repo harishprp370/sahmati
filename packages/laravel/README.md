@@ -25,14 +25,30 @@ A working app using all of this is in [`examples/laravel-demo`](../../examples/l
 
 ## Install
 
-Requires PHP 8.2+ and Laravel 11, 12 or 13. Laravel 11 no longer receives security fixes, and recent Composer versions refuse to install it, so move to 12 or 13 when you can. Set `app.timezone` to `UTC` (the Laravel default): deadlines are stored as UTC.
+Requires PHP 8.2+ and Laravel 11.22+, 12 or 13. Laravel 11 no longer receives security fixes, and recent Composer versions refuse to install or update it unless you set `composer config audit.block-insecure false`, so move to 12 or 13 when you can. Tested on SQLite, MySQL 8.4, MariaDB 11.4 and PostgreSQL 17; SQL Server is untested. Set `app.timezone` to `UTC` (the Laravel default): deadlines are stored as UTC.
 
 ```bash
 composer require sahmati/laravel
 php artisan sahmati:install      # publishes config/sahmati.php and the migrations
 php artisan migrate
-php artisan sahmati:validate     # checks your config against the spec
+php artisan sahmati:validate     # checks your config, and that the database is up to date
 ```
+
+**In production you need a queue worker and the scheduler** (see [Scheduling](#scheduling)). On the `sync` queue, webhooks and the whole erasure run inside the web request, and without the scheduler deadlines, retention and stuck webhooks are never handled.
+
+**Principal ids** are compared the way your database compares strings: on MySQL, MariaDB and SQL Server that is case-insensitive by default, so ids that differ only by case count as one person. Use numeric ids, ULIDs or UUIDs, or a binary collation on the `principal_id` columns.
+
+### Upgrading
+
+Update migrations are published, not loaded from the package. After `composer update`:
+
+```bash
+php artisan vendor:publish --tag=sahmati-migrations   # adds the new update_sahmati_tables_* files only
+php artisan migrate
+php artisan sahmati:validate                          # says if the database is still behind
+```
+
+`sahmati:install --force` refreshes the migrations and never overwrites `config/sahmati.php`. Read the [changelog](CHANGELOG.md) for each release.
 
 Set these in `.env`. They appear in every notice and response (Rule 3, Rule 9):
 
@@ -88,7 +104,7 @@ The banner gives **Accept** and **Reject** equal weight and remembers visitors w
 
 Paths, middleware, which purposes and request types are shown, and whether access requests are answered instantly are all set in `config('sahmati.ui')`.
 
-**JSON API** (`Route::sahmatiApi()`, `auth:sanctum` by default):
+**JSON API** (`Route::sahmatiApi()`). The signed-in routes use `auth:sanctum` by default, so install [Sanctum](https://laravel.com/docs/sanctum) or set `ui.api_middleware` to your own (e.g. `['web', 'auth']`); without it those routes return 500.
 
 | Method | Path | |
 |---|---|---|
@@ -171,7 +187,7 @@ Protect a route:
 Route::get('/newsletter', ...)->middleware('sahmati.consent:marketing');   // 403 without consent
 ```
 
-- The ledger is **append-only**. Records are never updated or deleted.
+- The ledger is **append-only**: Sahmati never updates or deletes records, and the models refuse it. Your own code can still change rows with raw queries, so keep those out of the tables (see Known limitations).
 - Granting needs a published notice (`NO_PUBLISHED_NOTICE`). Legitimate-use purposes can't take consent (`NOT_CONSENT_BASED`).
 - **Fails closed**: if the consent store can't be read, `hasConsent()` returns false. To change this, set `consent.on_failure` to `cache` or `open`, and only if you're sure.
 
@@ -231,7 +247,7 @@ Access, correction, erasure, grievance and nomination (ss.11–14). Each request
 
 ```php
 $req = Sahmati::requests()->open($user, 'access', identityMethod: 'session');
-Sahmati::requests()->complete($req);
+$req = Sahmati::requests()->complete($req);   // returns the updated request
 $req->response;    // all personal data, consents, and who it was shared with (s.11(1)(b))
 
 $req = Sahmati::requests()->open($user, 'erasure', identityMethod: 'otp');
@@ -395,7 +411,10 @@ Each event is a Laravel event with a spec name in `::NAME` and a `toArray()` pay
 // routes/console.php
 Schedule::command('sahmati:deadlines')->hourly()->withoutOverlapping()->onOneServer();
 Schedule::command('sahmati:retention')->daily()->withoutOverlapping()->onOneServer();
+Schedule::command('sahmati:processors --stuck')->everyFifteenMinutes()->withoutOverlapping()->onOneServer();
 ```
+
+All three are needed. Run a queue worker too (`php artisan queue:work`): erasures and processor webhooks are queued jobs.
 
 ## What Sahmati does not do
 
@@ -411,7 +430,6 @@ Schedule::command('sahmati:retention')->daily()->withoutOverlapping()->onOneServ
 - **Children** are only treated as children after `markChild()`. Sahmati doesn't read dates of birth.
 - **Consent records** (with IP and user agent) are kept indefinitely; `consent.record_retention_years` isn't enforced yet.
 - **Append-only** notices and consents are protected in Eloquent, not by database triggers.
-- **Two very fast clicks** on withdraw can record two withdrawals.
 - Schedule jobs with `->withoutOverlapping()->onOneServer()`.
 
 ## How it's tested

@@ -60,6 +60,13 @@ export class Requests {
         throw new SahmatiError(ErrorCode.TOO_MANY_OPEN_REQUESTS,
           `This person already has ${this.ctx.config.requests.max_open} open requests; close some before opening more (R-9).`);
       }
+      // R-10: one erasure at a time, so data is erased and processors are told once.
+      if (type === 'erasure') {
+        const erasure = await trx.selectFrom('data_requests').select('id')
+          .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).where('type', '=', 'erasure')
+          .where('status', 'not in', CLOSED).executeTakeFirst();
+        if (erasure) throw new SahmatiError(ErrorCode.ERASURE_ALREADY_OPEN, `This person already has an open erasure request (${erasure.id}) (R-10).`);
+      }
       await trx.insertInto('data_requests').values(row).execute();
       if (type === 'erasure') await this.principals.set(ref, { restricted_at: this.ctx.clock.now() }, trx);
     });

@@ -18,15 +18,27 @@ return new class extends Migration
         return config('sahmati.table_prefix', 'sahmati_').$name;
     }
 
+    /** Guards, so a migration that stopped half way (MySQL has no transactional DDL) can run again. */
+    private function hasIndex(string $table, string $name): bool
+    {
+        return collect(Schema::getIndexes($table))->contains(fn (array $i) => strcasecmp($i['name'], $name) === 0);
+    }
+
     public function up(): void
     {
-        Schema::table($this->t('holds'), function (Blueprint $table) {
-            // The one resource a Rule 8(3) log hold keeps, and its SHA-256 for the unique key
-            // (a hash keeps the index short enough for MySQL). Null for other holds.
-            $table->text('resource')->nullable();
-            $table->string('resource_hash', 64)->nullable();
-            $table->unique(['principal_type', 'principal_id', 'resource_hash'], $this->t('holds').'_resource_unique');
-        });
+        // The one resource a Rule 8(3) log hold keeps, and its SHA-256 for the unique key
+        // (a hash keeps the index short enough for MySQL). Null for other holds.
+        if (! Schema::hasColumn($this->t('holds'), 'resource')) {
+            Schema::table($this->t('holds'), function (Blueprint $table) {
+                $table->text('resource')->nullable();
+                $table->string('resource_hash', 64)->nullable();
+            });
+        }
+        if (! $this->hasIndex($this->t('holds'), $this->t('holds').'_resource_unique')) {
+            Schema::table($this->t('holds'), function (Blueprint $table) {
+                $table->unique(['principal_type', 'principal_id', 'resource_hash'], $this->t('holds').'_resource_unique');
+            });
+        }
 
         // Split each existing Rule 8(3) hold into one row per resource it lists.
         DB::table($this->t('holds'))->where('kind', 'rule_8_3')->whereNull('resource_hash')->orderBy('id')
@@ -60,21 +72,30 @@ return new class extends Migration
                 }
             });
 
-        Schema::table($this->t('consents'), function (Blueprint $table) {
-            $table->index(['principal_type', 'principal_id', 'purpose_key', 'at'], $this->t('consents').'_latest_index');
-        });
-
-        Schema::table($this->t('data_requests'), function (Blueprint $table) {
-            $table->index(['status', 'due_at'], $this->t('data_requests').'_status_due_index');
-        });
-
-        Schema::table($this->t('principal_states'), function (Blueprint $table) {
-            $table->dateTime('inactivity_erased_at')->nullable();
-            $table->unsignedInteger('erasure_generation')->default(0);
-        });
-        Schema::table($this->t('erasures'), function (Blueprint $table) {
-            $table->unsignedInteger('generation')->default(0);
-        });
+        if (! $this->hasIndex($this->t('consents'), $this->t('consents').'_latest_index')) {
+            Schema::table($this->t('consents'), function (Blueprint $table) {
+                $table->index(['principal_type', 'principal_id', 'purpose_key', 'at'], $this->t('consents').'_latest_index');
+            });
+        }
+        if (! $this->hasIndex($this->t('data_requests'), $this->t('data_requests').'_status_due_index')) {
+            Schema::table($this->t('data_requests'), function (Blueprint $table) {
+                $table->index(['status', 'due_at'], $this->t('data_requests').'_status_due_index');
+            });
+        }
+        if (! Schema::hasColumn($this->t('principal_states'), 'inactivity_erased_at')) {
+            Schema::table($this->t('principal_states'), function (Blueprint $table) {
+                $table->dateTime('inactivity_erased_at')->nullable();
+                $table->unsignedInteger('erasure_generation')->default(0);
+            });
+        }
+        if (! Schema::hasColumn($this->t('erasures'), 'generation')) {
+            Schema::table($this->t('erasures'), function (Blueprint $table) {
+                $table->unsignedInteger('generation')->default(0);
+            });
+        }
+        if ($this->hasIndex($this->t('erasures'), $this->t('erasures').'_generation')) {
+            return;
+        }
         // 0.1.0's unique key had no generation; its name depends on the version that created it.
         $old = collect(Schema::getIndexes($this->t('erasures')))
             ->first(fn (array $i) => $i['unique'] && ! $i['primary'] && $i['columns'] === ['principal_type', 'principal_id', 'resource_hash']);

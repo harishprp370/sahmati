@@ -29,6 +29,7 @@ use Sahmati\Laravel\Processors\ProcessorNotifier;
 use Sahmati\Laravel\Purposes\PurposeRegistry;
 use Sahmati\Laravel\Requests\RequestManager;
 use Sahmati\Laravel\Support\PrincipalRef;
+use Throwable;
 
 /**
  * Daily retention job (spec H-3, H-4, H-5; s.8(7)–(8), Rule 8).
@@ -49,14 +50,27 @@ class RetentionManager
     /** @return array{erased: int, retention_due: int, inactivity_notices: int, inactivity_erased: int, exports_expired: int, pruned: int} */
     public function run(): array
     {
+        // Each step on its own: one that fails is reported, and the others still run.
         return [
-            'erased' => $this->eraseReleased(),
-            'retention_due' => $this->purposeRetention(),
-            'inactivity_notices' => $this->inactivityNotices(),
-            'inactivity_erased' => $this->inactivityErasure(),
-            'exports_expired' => app(RequestManager::class)->expireExports(),
-            'pruned' => $this->prune(),
+            'erased' => $this->step(fn () => $this->eraseReleased()),
+            'retention_due' => $this->step(fn () => $this->purposeRetention()),
+            'inactivity_notices' => $this->step(fn () => $this->inactivityNotices()),
+            'inactivity_erased' => $this->step(fn () => $this->inactivityErasure()),
+            'exports_expired' => $this->step(fn () => app(RequestManager::class)->expireExports()),
+            'pruned' => $this->step(fn () => $this->prune()),
         ];
+    }
+
+    /** @param  callable(): int  $step */
+    private function step(callable $step): int
+    {
+        try {
+            return $step();
+        } catch (Throwable $e) {
+            report($e);
+
+            return 0;
+        }
     }
 
     /**
@@ -132,7 +146,7 @@ class RetentionManager
             // Erase-once (H-6): only resources whose hold has ended since and that weren't erased yet.
             try {
                 $erased = $this->personalData->erase($ref, $state->erasure_generation);
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 report($e);   // one failing source must not stop the job for everyone; retried next run
                 $failed = true;   // the window is not moved on, so the next run tries again
 
@@ -179,9 +193,11 @@ class RetentionManager
             $connection = Consent::query()->getConnection();
             $grammar = $connection->getQueryGrammar();
             $consentId = $grammar->wrap("{$consents}.id");
-            $markerKey = in_array($connection->getDriverName(), ['mysql', 'mariadb'], true)
-                ? "concat('retention.due:', {$consentId})"
-                : "('retention.due:' || {$consentId})";
+            $markerKey = match ($connection->getDriverName()) {
+                'mysql', 'mariadb' => "concat('retention.due:', {$consentId})",
+                'sqlsrv' => "('retention.due:' + cast({$consentId} as nvarchar(64)))",
+                default => "('retention.due:' || {$consentId})",
+            };
 
             $seq = fn (string $table) => 'coalesce('.$grammar->wrap("{$table}.seq").', 0)';
             $col = fn (string $table, string $column) => $grammar->wrap("{$table}.{$column}");
@@ -234,7 +250,16 @@ class RetentionManager
                 if ($won !== 1) {
                     continue;
                 }
-                $this->events->dispatch(new InactivityNotice(new PrincipalRef($state->principal_type, $state->principal_id), $eraseAt));
+                try {
+                    $this->events->dispatch(new InactivityNotice(new PrincipalRef($state->principal_type, $state->principal_id), $eraseAt));
+                } catch (Throwable $e) {
+                    // The warning didn't go out (mail down?): undo the claim, so the person is
+                    // never erased without one (Rule 8(2)). The next run tries again.
+                    PrincipalState::query()->whereKey($state->getKey())->update(['notified_inactivity_at' => null]);
+                    report($e);
+
+                    continue;
+                }
                 $count++;
             }
         }
@@ -293,7 +318,7 @@ class RetentionManager
                 $complete = true;
                 try {
                     $erased = $this->personalData->erase($ref, $state->erasure_generation);
-                } catch (\Throwable $e) {
+                } catch (Throwable $e) {
                     report($e);   // what's left is erased by eraseReleased() on a later run
                     $erased = [];
                     $complete = false;

@@ -92,7 +92,7 @@ export interface SahmatiConfig {
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] };
 
-export const SPEC_VERSION = '0.2.0';
+export const SPEC_VERSION = '0.2.1';
 
 export const defaults: SahmatiConfig = {
   contact: '',
@@ -192,7 +192,11 @@ export function validateConfig(config: SahmatiConfig): string[] {
     const n = p.notify;
     if (n != null) {
       if ((n.webhook == null) === (n.handler == null)) errors.push(`processors.${key}.notify needs exactly one of webhook or handler.`);
-      if (n.webhook != null && !/^https?:\/\/\S+$/.test(String(n.webhook))) errors.push(`processors.${key}.notify.webhook must be an http(s) URL.`);
+      if (n.webhook != null && !/^https:\/\/\S+$/.test(String(n.webhook)) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/\S*)?$/.test(String(n.webhook))) {
+        errors.push(`processors.${key}.notify.webhook must be an https:// URL (it carries personal data).`);
+      } else if (n.webhook != null && !n.secret) {
+        errors.push(`processors.${key}.notify.secret is required: unsigned webhooks can be forged.`);
+      }
       if (n.timeout != null && !(Number(n.timeout) > 0)) errors.push(`processors.${key}.notify.timeout must be a positive number of seconds.`);
     }
   }

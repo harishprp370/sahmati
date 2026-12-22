@@ -44,7 +44,7 @@ class ConfigValidator
                 $errors[] = "purposes.{$key}.child_exemption must name the Fourth Schedule entry that exempts it, e.g. \"Fourth Schedule, Part A, item 4\" (Rule 12).";
             }
             $retention = $purpose['retention_days'] ?? null;
-            if ($retention !== null && (! is_int($retention) || $retention < 0)) {
+            if ($retention !== null && (! self::whole($retention) || $retention < 0)) {
                 $errors[] = "purposes.{$key}.retention_days must be a whole number of days, 0 or more.";
             }
 
@@ -69,8 +69,11 @@ class ConfigValidator
             if ($notify !== null) {
                 if (! is_array($notify) || isset($notify['webhook']) === isset($notify['class'])) {
                     $errors[] = "processors.{$key}.notify needs exactly one of webhook or class.";
-                } elseif (isset($notify['webhook']) && ! preg_match('#^https?://\S+$#', (string) $notify['webhook'])) {
-                    $errors[] = "processors.{$key}.notify.webhook must be an http(s) URL.";
+                } elseif (isset($notify['webhook']) && ! preg_match('#^https://\S+$#', (string) $notify['webhook'])
+                    && ! preg_match('#^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(/\S*)?$#', (string) $notify['webhook'])) {
+                    $errors[] = "processors.{$key}.notify.webhook must be an https:// URL (it carries personal data).";
+                } elseif (isset($notify['webhook']) && empty($notify['secret'])) {
+                    $errors[] = "processors.{$key}.notify.secret is required: unsigned webhooks can be forged.";
                 }
                 if (is_array($notify) && isset($notify['timeout']) && ! (is_numeric($notify['timeout']) && $notify['timeout'] > 0)) {
                     $errors[] = "processors.{$key}.notify.timeout must be a positive number of seconds.";
@@ -79,16 +82,16 @@ class ConfigValidator
         }
 
         $days = $config['requests']['response_days'] ?? 30;
-        if (! is_int($days) || $days < 1 || $days > 90) {
+        if (! self::whole($days) || $days < 1 || $days > 90) {
             $errors[] = 'requests.response_days must be between 1 and 90 (R-1, Rule 14(3)).';
         }
 
         $exportDays = $config['requests']['export_days'] ?? 30;
-        if (! is_int($exportDays) || $exportDays < 1) {
+        if (! self::whole($exportDays) || $exportDays < 1) {
             $errors[] = 'requests.export_days must be a whole number of days, at least 1.';
         }
         $prune = $config['retention']['prune_after_days'] ?? null;
-        if ($prune !== null && (! is_int($prune) || $prune < max(365, (int) ($config['retention']['log_hold_days'] ?? 365)))) {
+        if ($prune !== null && (! self::whole($prune) || $prune < max(365, (int) ($config['retention']['log_hold_days'] ?? 365)))) {
             $errors[] = 'retention.prune_after_days must be empty or a whole number of days, at least retention.log_hold_days (Rule 8(3)).';
         }
 
@@ -103,7 +106,7 @@ class ConfigValidator
             $errors[] = 'retention.rules_commencement must be a date like 2027-05-13.';
         }
         $period = $config['retention']['inactivity']['period_days'] ?? 1095;
-        if (! is_int($period) || $period < 1) {
+        if (! self::whole($period) || $period < 1) {
             $errors[] = 'retention.inactivity.period_days must be a whole number of days, at least 1.';
         }
         $prefix = $config['table_prefix'] ?? 'sahmati_';
@@ -139,5 +142,11 @@ class ConfigValidator
         }
 
         return checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
+    }
+
+    /** A whole number, also as the string env() returns ('30'). */
+    private static function whole(mixed $value): bool
+    {
+        return is_int($value) || (is_string($value) && preg_match('/\A\d+\z/', $value) === 1);
     }
 }

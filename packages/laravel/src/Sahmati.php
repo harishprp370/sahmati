@@ -24,7 +24,7 @@ use Sahmati\Laravel\Ui\PrivacyCentre;
 
 class Sahmati
 {
-    public const SPEC_VERSION = '0.2.0';
+    public const SPEC_VERSION = '0.2.1';
 
     public function __construct(
         private Repository $repository,

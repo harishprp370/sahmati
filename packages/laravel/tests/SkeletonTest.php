@@ -4,7 +4,7 @@ use Illuminate\Support\Facades\Schema;
 use Sahmati\Laravel\Facades\Sahmati;
 
 it('registers the service and reports the spec version', function () {
-    expect(Sahmati::specVersion())->toBe('0.2.0');
+    expect(Sahmati::specVersion())->toBe('0.2.1');
 });
 
 it('creates every sahmati table', function (string $table) {
@@ -57,4 +57,21 @@ it('fails the command when contact is missing', function () {
 
 it('runs the install command', function () {
     $this->artisan('sahmati:install')->assertSuccessful();
+});
+
+it('accepts whole numbers as strings, as env() returns them (re-check 5.2.3)', function () {
+    config()->set('sahmati.requests.response_days', '30');
+    $this->artisan('sahmati:validate')->assertSuccessful();
+});
+
+it('says when the database is behind the package (re-check 4.10)', function () {
+    Schema::table('sahmati_processor_notifications', fn ($t) => $t->dropColumn('claimed_until'));
+    $this->artisan('sahmati:validate')->expectsOutputToContain('vendor:publish --tag=sahmati-migrations')->assertFailed();
+});
+
+it('runs the update migrations again without harm (re-check 4.9)', function () {
+    foreach (['0_2', '0_3', '0_4'] as $v) {
+        (require __DIR__."/../database/migrations/update_sahmati_tables_{$v}.php.stub")->up();
+    }
+    $this->artisan('sahmati:validate')->assertSuccessful();
 });

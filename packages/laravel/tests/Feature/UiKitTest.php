@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Sahmati\Laravel\Concerns\HasConsents;
 use Sahmati\Laravel\Concerns\HasPersonalData;
+use Sahmati\Laravel\Exceptions\SahmatiException;
 use Sahmati\Laravel\Facades\Sahmati;
 use Sahmati\Laravel\Models\Breach;
 use Sahmati\Laravel\Models\Consent;
@@ -210,4 +211,64 @@ it('throttles consent changes with the configured limiter', function () {
     app('router')->getRoutes()->refreshNameLookups();
     $this->actingAs($this->user)->postJson('/api/privacy/consents/marketing', ['action' => 'grant'])->assertOk();
     $this->postJson('/api/privacy/consents/marketing', ['action' => 'withdraw'])->assertStatus(429);
+});
+
+it('counts each rate-limit bucket separately (re-check 2.6)', function () {
+    config()->set('sahmati.ui.throttle.reads', 30);
+    for ($i = 0; $i < 30; $i++) {
+        $this->getJson('/api/privacy/banner')->assertOk();
+    }
+    $this->getJson('/api/privacy/banner')->assertStatus(429);              // reads used up...
+    $this->postJson('/api/privacy/banner', ['choice' => 'reject'])->assertOk();   // ...saving still works
+});
+
+it('keeps rate limits when an older config has no throttle key (re-check 2.6)', function () {
+    config()->set('sahmati.ui', array_diff_key(config('sahmati.ui'), ['throttle' => true]));
+    Route::sahmati();
+    Route::sahmatiApi();
+    app('router')->getRoutes()->refreshNameLookups();
+
+    expect(app('router')->getRoutes()->getByName('sahmati.requests.store')->gatherMiddleware())->toContain('throttle:sahmati-requests')
+        ->and(app('router')->getRoutes()->getByName('sahmati.api.banner.store')->gatherMiddleware())->toContain('throttle:sahmati-banner');
+});
+
+// --- Re-check phase 5 --------------------------------------------------------
+
+it('never serves an export past requests.export_days, even if the retention job never ran (S1)', function () {
+    $this->actingAs($this->user)->post('/privacy/requests', ['type' => 'access']);
+    $req = DataRequest::query()->sole();
+    $this->get("/privacy/requests/{$req->id}/download")->assertOk();
+
+    $this->travel(31)->days();
+    $this->get("/privacy/requests/{$req->id}/download")->assertNotFound();
+});
+
+it('caps how many requests one person opens in a day (S2)', function () {
+    config()->set('sahmati.requests.max_per_day', 3);
+    foreach (range(1, 3) as $i) {
+        Sahmati::requests()->open($this->user, 'access', 'session');
+        Sahmati::requests()->complete(DataRequest::query()->latest('id')->first());
+    }
+    expect(fn () => Sahmati::requests()->open($this->user, 'access', 'session'))
+        ->toThrow(SahmatiException::class);
+    $this->travel(25)->hours();
+    expect(Sahmati::requests()->open($this->user, 'access', 'session'))->not->toBeNull();
+});
+
+it('does not store the same banner answer again (S3)', function () {
+    foreach (range(1, 5) as $i) {
+        $this->actingAs($this->user)->postJson('/api/privacy/banner', ['choice' => 'reject'])->assertOk();
+    }
+    expect(Consent::query()->where('principal_id', (string) $this->user->id)->count())
+        ->toBe(count(Sahmati::ui()->bannerPurposes()));
+});
+
+it('lets an app record its own sign-up choices without a 404 (5.2.4), and refuses nested purposes with 422 (L9)', function () {
+    config()->set('sahmati.purposes.newsletter', ['basis' => 'consent', 'name' => 'Newsletter', 'description' => 'Monthly news', 'data_items' => ['email']]);
+    Sahmati::notices()->publish(['newsletter']);
+    Sahmati::ui()->recordChoices($this->user, ['newsletter'], ['newsletter'], request());
+    expect(Sahmati::consent($this->user, 'newsletter')->state())->toBe('granted');
+
+    $this->actingAs($this->user)->post('/privacy/banner', ['choice' => 'custom', 'purposes' => [['x']]])
+        ->assertSessionHasErrors('purposes.0');
 });

@@ -2,7 +2,30 @@
 
 All notable changes to `sahmati/laravel`. This project follows [Semantic Versioning](https://semver.org); before 1.0, minor versions may include breaking changes.
 
-## [Unreleased]
+## [0.2.1] - 2026-12-22
+
+Implements spec 0.2.1 and passes all 38 conformance cases. **Upgrading:** run `php artisan vendor:publish --tag=sahmati-migrations` and `php artisan migrate` (a new `update_sahmati_tables_0_4` migration), then `php artisan sahmati:validate`. Webhook processors now need `notify.secret` and an `https://` URL.
+
+Fixed, from an independent re-check of the package:
+
+- **Inactivity erasure without a warning:** when the `InactivityNotice` listener threw (mail down), the person was still marked as warned and erased 48 hours later. Now the mark is undone, the error reported, and the warning tried again on the next run. One failing step of `sahmati:retention` no longer stops the others.
+- **R-10 (new):** a second erasure request while one is open is refused with `ERASURE_ALREADY_OPEN`. Two open erasures ran the erase handlers and `PrincipalErased` twice.
+- **Storage sources:** an empty id, `.` or `..` in a path like `uploads/{id}/` listed (and erased) every person's files. Such ids are now refused, and `PrincipalRef` refuses an empty id or type.
+- **Rate limits:** each route group now has its own named limiter keyed by user (or IP), with defaults in code, so 30 banner reads no longer block withdrawing consent, and configs published before 0.2 keep their limits. `ui.throttle` takes numbers per minute; `throttle:N,1` strings still work.
+- **Processor webhooks:** a send job claims its row, so duplicate jobs send once; a late failure no longer marks a delivered row as failed; `sahmati:processors --stuck` also finds rows whose retry job was lost, and queues each once; identifiers are read again for each change.
+- **Webhooks need a secret and `https://`** (`http://localhost` allowed for testing). Unsigned webhooks are no longer sent.
+- **Erasure:** holds are read once per source instead of once per resource. `RunErasure` has a 30-minute timeout, under its one-hour overlap lock.
+- **Breach report draft** counts notifications in the database instead of loading every row.
+- **Exports** are checked against `requests.export_days` when downloaded, even if the retention job has not run.
+- **Requests:** at most `requests.max_per_day` (default 20) per person in 24 hours, because instant access requests close at once and so never count toward `max_open`.
+- **Banner:** the same answer again is not stored again. `Sahmati::ui()->recordChoices()` no longer returns 404 for purposes the screens don't show (sign-up forms). Nested `purposes` arrays return 422, not 500.
+- **Staff console:** an invalid breach step shows a message instead of a 500; breach report fields are limited to 10,000 characters.
+- **Sources:** a second unnamed `model()` source on the same table throws instead of silently replacing the first.
+- **`sahmati:install --force`** no longer overwrites `config/sahmati.php`.
+- **`sahmati:validate`** accepts whole numbers given as strings (what `env()` returns), and says when the database is behind the package.
+- **Databases:** the notice lookup works on SQLite with a table prefix (it used `whereJsonContains`); the retention query has a SQL Server branch; the notice delivery index takes the table prefix (renamed by the new migration).
+- **Upgrades:** the update migrations can run again after stopping half way; `0_3` renumbers duplicate notice versions before adding its unique index; people erased for inactivity by 0.1.0 get their marker, so their erasure finishes when holds end.
+- **Requirements:** Laravel 11.22 or later on 11.x (what CI tests). CI adds PHP 8.5, MariaDB, MySQL and PostgreSQL on Laravel 11–13, a table-prefix run and a weekly run. The split workflow publishes a tag only after its tests pass, and no longer force-pushes.
 
 Fixed, from a release-readiness review:
 

@@ -57,6 +57,17 @@ class ProcessorNotifier
         return $ids;
     }
 
+    /** Drop identifiers kept for a person (they are personal data, and may have changed). */
+    public function forget(PrincipalRef $ref): void
+    {
+        $prefix = "{$ref->type}|{$ref->id}|";
+        foreach (array_keys($this->captured) as $key) {
+            if (str_starts_with($key, $prefix)) {
+                unset($this->captured[$key]);
+            }
+        }
+    }
+
     /** Put back identifiers captured earlier (e.g. by a previous attempt of an erasure job). */
     public function restore(PrincipalRef $ref, array $ids): void
     {
@@ -92,6 +103,7 @@ class ProcessorNotifier
             dispatch(new SendProcessorNotification($notification->id))->afterCommit();
             $created[] = $notification;
         }
+        $this->forget($ref);   // the next change for this person reads their identifiers afresh
 
         return $created;
     }
@@ -103,12 +115,21 @@ class ProcessorNotifier
      */
     public function sendStuck(int $minutes = 15): int
     {
+        // Pending, nobody sending it, and its first send (created_at) or its retry
+        // (next_attempt_at) is $minutes overdue: the job never ran or was lost.
         $count = 0;
-        $query = ProcessorNotification::query()->where('status', 'pending')->where('attempts', 0)
-            ->where('created_at', '<', now()->subMinutes($minutes));
-        foreach ($query->lazyById(500) as $n) {
-            dispatch(new SendProcessorNotification($n->id));
-            $count++;
+        $cutoff = now()->subMinutes($minutes);
+        $stale = fn ($q) => $q->where('status', 'pending')
+            ->where(fn ($c) => $c->whereNull('claimed_until')->orWhere('claimed_until', '<', now()))
+            ->where(fn ($d) => $d->where('next_attempt_at', '<', $cutoff)
+                ->orWhere(fn ($n) => $n->whereNull('next_attempt_at')->where('created_at', '<', $cutoff)));
+        foreach (ProcessorNotification::query()->where($stale)->lazyById(500) as $n) {
+            // Claimed by moving next_attempt_at, so overlapping runs queue each row once.
+            $won = ProcessorNotification::query()->whereKey($n->id)->where($stale)->update(['next_attempt_at' => now()]);
+            if ($won === 1) {
+                dispatch(new SendProcessorNotification($n->id));
+                $count++;
+            }
         }
 
         return $count;
