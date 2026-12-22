@@ -32,8 +32,16 @@ export class SahmatiBanner extends SahmatiElement {
     if (name !== 'api' && this.state) this.render();
   }
 
+  /**
+   * Whether the banner is showing. It never sets attributes on its own element (that would break
+   * server-rendered React/Next pages at hydration); it shows or hides its shadow content instead.
+   */
+  get visible(): boolean {
+    return !this.body.hidden;
+  }
+
   async refresh(): Promise<void> {
-    this.hidden = true;
+    this.body.hidden = true;
     try {
       this.state = await this.client.banner();
       this.error = null;
@@ -53,7 +61,10 @@ export class SahmatiBanner extends SahmatiElement {
 
   protected override styles(): string {
     return `
-      :host([position=bottom]), :host(:not([position])) {
+      :host { display: contents; }
+      :host([position=inline]) { display: block; }
+      [part~=container][hidden] { display: none; }
+      :host([position=bottom]) [part~=container], :host(:not([position])) [part~=container] {
         position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--sahmati-z, 2147483000);
         padding: var(--sahmati-banner-gap, 12px);
       }
@@ -66,7 +77,7 @@ export class SahmatiBanner extends SahmatiElement {
   protected render(): void {
     const s = this.state;
     const show = Boolean(s && s.purposes.length && (!s.decided || this.forced || this.hasAttribute('always')));
-    this.hidden = !show;
+    this.body.hidden = !show;
     if (!s || !show) {
       this.body.replaceChildren();
       return;

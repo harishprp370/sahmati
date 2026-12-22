@@ -37,7 +37,7 @@ Packagist reads `composer.json` from a repository root, so `packages/laravel` is
 - [ ] `composer validate --strict` passes in `packages/laravel`.
 - [ ] Demo app works from a fresh clone (`examples/laravel-demo/README.md`).
 
-## @sahmati/node and @sahmati/widgets (npm)
+## @sahmati/node, @sahmati/widgets and @sahmati/next (npm)
 
 `.github/workflows/publish-npm.yml` publishes from tags with npm provenance. `dist/` is not committed; `npm pack` and `npm publish` build it first (`prepack`).
 
@@ -59,10 +59,10 @@ Packagist reads `composer.json` from a repository root, so `packages/laravel` is
 5. Check: `npm view @sahmati/node version`, then install it in a fresh app (ESM and `require()`).
 6. Create a GitHub release from the tag, pasting the changelog section.
 
-Release `@sahmati/node` before a `@sahmati/widgets` release that needs a new endpoint.
+Release `@sahmati/node` before a `@sahmati/widgets` or `@sahmati/next` release that needs something new from it. Tags: `node-v*`, `widgets-v*`, `next-v*`.
 
 ### Before the first release, check
 
-- [ ] The names `@sahmati/node` and `@sahmati/widgets` are free (or the scope is yours).
+- [ ] The names `@sahmati/node`, `@sahmati/widgets` and `@sahmati/next` are free (or the scope is yours).
 - [ ] `npm pack --dry-run` lists only `dist`, `README.md`, `CHANGELOG.md`, `LICENSE` and `package.json`.
 - [ ] README examples run as written.

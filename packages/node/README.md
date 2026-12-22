@@ -88,6 +88,8 @@ app.use('/api/privacy', sahmatiRouter(sahmati, {
 
 This serves the [Sahmati HTTP API](../../spec/http.md), so [`@sahmati/widgets`](../widgets) works with it as-is. Answers are sent with `Cache-Control: no-store`. Requests are rate-limited per minute (`rateLimit`: `requests`, `consents`, `banner`, `reads`). The built-in limiter is in memory and per process, and keys guests by `req.ip`: behind a proxy set `app.set('trust proxy', ...)`, and with several servers pass `rateLimit.limiter` (for example a Redis-backed one) or `rateLimit: false` and limit elsewhere. The guest cookie holds a random UUID; set `visitorCookie: { secure: true }` in production (by default it is Secure when the request came over HTTPS, including `X-Forwarded-Proto: https`). POST bodies must be JSON, which blocks plain cross-site form posts. Don't enable credentialed CORS on this path.
 
+For Next.js, use [`@sahmati/next`](../next). For another framework (Fastify, Hono, Koa...), the routes are also available without Express: `createApi(sahmati, options).handle(request)` takes a plain description of the request (method, path, parsed body, principal, IP, cookies) and returns the status, JSON body and any cookie to set, or `null` when no route matches.
+
 ## Rights requests
 
 Your app verifies who is asking, then tells Sahmati how it did so:

@@ -1,0 +1,59 @@
+name: Next.js tests
+
+on:
+  push:
+    branches: [main]
+    paths: ['packages/next/**', 'packages/node/**', 'packages/widgets/**', 'examples/next-demo/**', 'scripts/**', '.github/workflows/next-tests.yml']
+  pull_request:
+    paths: ['packages/next/**', 'packages/node/**', 'packages/widgets/**', 'examples/next-demo/**', 'scripts/**', '.github/workflows/next-tests.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: '@sahmati/next on Node ${{ matrix.node }}'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Build @sahmati/node (linked as a dev dependency)
+        working-directory: packages/node
+        run: npm ci --no-audit --no-fund && npm run build
+      - run: npm ci --no-audit --no-fund
+        working-directory: packages/next
+      - run: npm run typecheck
+        working-directory: packages/next
+      - run: npm test
+        working-directory: packages/next
+      - run: npm run build
+        working-directory: packages/next
+      - name: Check the packed tarball (publint, are-the-types-wrong)
+        run: npm run lint:package
+        working-directory: packages/next
+
+  demo:
+    name: Next.js demo builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Build the linked packages
+        run: |
+          for p in node widgets next; do
+            (cd packages/$p && npm ci --no-audit --no-fund && npm run build)
+          done
+      - run: npm ci --no-audit --no-fund
+        working-directory: examples/next-demo
+      - run: npm run typecheck
+        working-directory: examples/next-demo
+      - run: npm run build
+        working-directory: examples/next-demo

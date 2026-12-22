@@ -15,3 +15,4 @@ export type * from './records.js';
 export { migrate, SCHEMA_VERSION } from './db/migrate.js';
 export type { EncryptionKey } from './crypto.js';
 export type { SahmatiDatabase } from './db/schema.js';
+export { createApi, readCookie, serializeCookie, MAX_BODY_BYTES, type Api, type ApiOptions, type ApiRequest, type ApiResponse, type ApiCookie, type RateBucket } from './http.js';

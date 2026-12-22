@@ -1,7 +1,7 @@
 name: Publish to npm
 
-# Publishes @sahmati/node on tags like node-v0.1.0 and @sahmati/widgets on tags like
-# widgets-v0.1.0, with npm provenance. The tag's version must match package.json.
+# Publishes @sahmati/node on tags like node-v0.2.0, @sahmati/widgets on widgets-v0.2.0 and
+# @sahmati/next on next-v0.2.0, with npm provenance. The tag's version must match package.json.
 #
 # One-time setup: create an npm automation (or granular, publish-only) token for the
 # @sahmati scope and add it in this repo as the Actions secret NPM_TOKEN. Without the
@@ -9,7 +9,7 @@ name: Publish to npm
 
 on:
   push:
-    tags: ['node-v*', 'widgets-v*']
+    tags: ['node-v*', 'widgets-v*', 'next-v*']
 
 permissions:
   contents: read
@@ -39,6 +39,7 @@ jobs:
           case "$tag" in
             node-v*)    dir=packages/node;    version="${tag#node-v}" ;;
             widgets-v*) dir=packages/widgets; version="${tag#widgets-v}" ;;
+            next-v*)    dir=packages/next;    version="${tag#next-v}" ;;
             *) echo "::error::Unknown tag $tag"; exit 1 ;;
           esac
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
@@ -63,6 +64,9 @@ jobs:
           fi
           if [ "${{ steps.pkg.outputs.dir }}" = packages/widgets ]; then
             (cd ../node && npm ci --no-audit --no-fund)   # widget tests start the Node router
+          fi
+          if [ "${{ steps.pkg.outputs.dir }}" = packages/next ]; then
+            (cd ../node && npm ci --no-audit --no-fund && npm run build)   # linked as a dev dependency
           fi
           npm ci --no-audit --no-fund
           npm run typecheck

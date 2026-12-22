@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: with server rendering (Next.js, Remix...), `<ConsentBanner />` caused a React hydration error, because the banner set `hidden` on its own element before React hydrated. It no longer changes its own attributes: it shows and hides its shadow content, and a hidden bottom banner no longer leaves a padded strip that blocks clicks. **Changed:** check `banner.visible` instead of `banner.hidden`.
+
 ## 0.2.0 - 2026-12-22
 
 First published release (0.1.0 was never published; its notes are below). Works with `@sahmati/node` 0.2.0 and `sahmati/laravel` 0.2.0.

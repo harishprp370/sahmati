@@ -75,32 +75,33 @@ function mount<T extends HTMLElement>(tag: string, attrs: Record<string, string>
 describe('<sahmati-banner>', () => {
   it('gives Accept and Reject equal weight and records a rejection for a guest', async () => {
     const el = mount<SahmatiBanner>('sahmati-banner', { api: '/api/privacy' });
-    await until(() => !el.hidden && button(el, 'Reject all'));
+    await until(() => el.visible && button(el, 'Reject all'));
     const reject = button(el, 'Reject all');
     const accept = button(el, 'Accept all');
     expect(reject.className).toBe(accept.className); // same style, no nudging
     expect(shadow(el).querySelector('[role=region]')?.getAttribute('aria-labelledby')).toBeTruthy();
 
     reject.click();
-    await until(() => el.hidden);
+    await until(() => !el.visible);
+    expect(el.getAttributeNames().sort()).toEqual(['api']);   // never changes its own attributes (SSR hydration)
     expect(visitorId()).toBeUndefined(); // HttpOnly: page scripts can't read the visitor id
 
     // A fresh banner on the next page view stays hidden: the choice was remembered via the cookie.
     el.remove();
     const again = mount<SahmatiBanner>('sahmati-banner', { api: '/api/privacy' });
     await until(() => again.state);
-    expect(again.hidden).toBe(true);
+    expect(again.visible).toBe(false);
     expect(again.state!.purposes[0]!.state).toBe('denied');
 
     // "Privacy choices" link: open() shows it again with the current choices.
     again.open();
-    await until(() => !again.hidden && shadow(again).querySelector('input[type=checkbox]'));
+    await until(() => again.visible && shadow(again).querySelector('input[type=checkbox]'));
     const box = shadow(again).querySelector<HTMLInputElement>('input[type=checkbox]')!;
     expect(box.checked).toBe(false);
     box.click();
     button(again, 'Save choices').click();
     await until(() => again.state?.purposes[0]?.state === 'granted');
-    expect(again.hidden).toBe(true);
+    expect(again.visible).toBe(false);
   });
 
   it('keeps ticks when a notice is opened, and shows the notice as text', async () => {

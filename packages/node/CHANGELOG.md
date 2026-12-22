@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New `createApi()` (exported from the main entry): the spec/http.md routes without Express, for other frameworks. `sahmatiRouter()` and `@sahmati/next` are now thin adapters over it; their behaviour is unchanged. `readCookie()`, `serializeCookie()` and `MAX_BODY_BYTES` are exported too.
+
 ## 0.2.0 - 2026-12-22
 
 First published release. Version 0.1.0 was never published; its notes are kept below, and this section lists what changed since. Implements spec 0.2.0 and passes all 37 conformance cases. `migrate()` upgrades any earlier database (schema version 9).

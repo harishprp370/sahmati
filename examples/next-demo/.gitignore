@@ -1,0 +1,7 @@
+.next/
+node_modules/
+next-env.d.ts
+data/*.sqlite*
+*.tsbuildinfo
+AGENTS.md
+CLAUDE.md

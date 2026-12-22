@@ -1,0 +1,78 @@
+{
+  "name": "@sahmati/next",
+  "version": "0.2.0",
+  "description": "DPDP Act building blocks for Next.js (App Router): the Sahmati privacy API as route handlers, consent guards and activity tracking.",
+  "keywords": [
+    "dpdp",
+    "dpdp-act",
+    "privacy",
+    "consent",
+    "india",
+    "data-protection",
+    "nextjs",
+    "next",
+    "app-router"
+  ],
+  "license": "Apache-2.0",
+  "author": "Harish N (https://github.com/harishprp370)",
+  "homepage": "https://github.com/harishprp370/sahmati/tree/main/packages/next",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harishprp370/sahmati.git",
+    "directory": "packages/next"
+  },
+  "bugs": "https://github.com/harishprp370/sahmati/issues",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup && tsc -p tsconfig.build.json && node ../../scripts/cjs-types.mjs dist",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint:package": "publint --strict && attw --pack . --profile node16"
+  },
+  "peerDependencies": {
+    "@sahmati/node": "^0.2.0",
+    "next": ">=14"
+  },
+  "peerDependenciesMeta": {
+    "next": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.6",
+    "@sahmati/node": "file:../node",
+    "@types/node": "^26.6.12",
+    "kysely": "^0.29.10",
+    "publint": "^0.3.25",
+    "tsup": "^9.0.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

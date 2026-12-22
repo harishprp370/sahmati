@@ -58,7 +58,7 @@ import { ConsentBanner, PrivacyCentre } from '@sahmati/widgets/react';
 <PrivacyCentre api="/api/privacy" />
 ```
 
-The other wrappers are `ConsentSettings` and `RightsRequests`. Use a ref on `ConsentBanner` to call `open()`.
+The other wrappers are `ConsentSettings` and `RightsRequests`. Use a ref on `ConsentBanner` to call `open()`. They work with server rendering (Next.js, Remix): the elements never change their own attributes, so hydration matches. In the Next.js App Router, import them from a `'use client'` file. See [`@sahmati/next`](../next).
 
 ### Sign-in and tokens
 
