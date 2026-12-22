@@ -46,6 +46,7 @@ abstract class TestCase extends Orchestra
         $migration = require __DIR__.'/../database/migrations/create_sahmati_tables.php.stub';
         $migration->up();
         (require __DIR__.'/../database/migrations/update_sahmati_tables_0_2.php.stub')->up();
+        (require __DIR__.'/../database/migrations/update_sahmati_tables_0_3.php.stub')->up();
     }
 
     public static function specBaseConfig(): array

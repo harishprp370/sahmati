@@ -40,6 +40,7 @@ class SahmatiServiceProvider extends PackageServiceProvider
             ->hasMigrations([
                 'create_sahmati_tables',
                 'update_sahmati_tables_0_2',
+                'update_sahmati_tables_0_3',
             ])
             ->hasCommands([
                 InstallCommand::class,

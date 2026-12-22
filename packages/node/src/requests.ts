@@ -1,4 +1,4 @@
-import { type Context, type Db, stamps } from './context.js';
+import { type Context, type Db, insertOnce, stamps } from './context.js';
 import type { Consents } from './consents.js';
 import { Cipher } from './crypto.js';
 import { ErrorCode, SahmatiError } from './errors.js';
@@ -17,6 +17,7 @@ export type RequestType = (typeof REQUEST_TYPES)[number];
 export const REJECT_REASONS = ['unverifiable', 'frivolous', 'legal_retention', 'not_a_principal', 'other'] as const;
 export type RejectReason = (typeof REJECT_REASONS)[number];
 const CLOSED = ['completed', 'rejected'];
+const EXPORTS_MARKER = 'requests.exports_expired_until';
 
 /** Rights requests (ss.11–14, Rules 9 and 14; R-1 … R-8). */
 export class Requests {
@@ -164,6 +165,7 @@ export class Requests {
       await this.close(trx, id, { status: 'completed', response: this.encode(withContact(this.ctx.config.contact, out)), completed_at: now, updated_at: now, progress: json({ sources: progress.sources }) });
       if (holds.length === 0) await this.principals.set(ref, { anonymised_at: now }, trx);
       await this.wipeExports(ref, trx);
+      await this.principals.scrub(ref, trx);   // H-7
       // Saved with the completion (PN-1): s.8(7)(b) survives a crash after commit.
       notifications = await this.processors.record(trx, ref, this.allProcessors(), 'principal.erased', { instruction: 'erase' }, identifiers);
       return this.find(id, trx);
@@ -282,6 +284,39 @@ export class Requests {
     return request;
   }
 
+  /**
+   * Access exports are copies of the person's data: replace those completed more than
+   * `requests.export_days` ago with an `expired` marker (review 2.4). Only exports that became due
+   * since the last run are read, so old ones are not rescanned daily.
+   */
+  async expireExports(): Promise<number> {
+    const days = this.ctx.config.requests.export_days;
+    const cutoff = iso(addDays(this.ctx.clock.now(), -days));
+    const since = (await this.ctx.db.selectFrom('markers').select('at').where('key', '=', EXPORTS_MARKER).executeTakeFirst())?.at ?? '';
+    const expired = JSON.stringify({ contact: this.ctx.config.contact, export: 'expired' });
+    let count = 0;
+    let after = '';
+    for (;;) {
+      const rows = await this.ctx.db.selectFrom('data_requests').select(['id', 'response'])
+        .where('type', '=', 'access').where('status', '=', 'completed').where('response', 'is not', null)
+        .where('completed_at', '<=', cutoff).where('completed_at', '>', since)
+        .where('id', '>', after).orderBy('id').limit(500).execute();
+      for (const r of rows) {
+        after = r.id;
+        if (isErasedMarker(r.response!)) continue;
+        const u = await this.ctx.db.updateTable('data_requests').set({ response: expired })
+          .where('id', '=', r.id).where('response', '=', r.response).executeTakeFirst();
+        count += Number(u.numUpdatedRows);
+      }
+      if (rows.length < 500) break;
+    }
+    const now = iso(this.ctx.clock.now());
+    if (!(await insertOnce(this.ctx.db, 'markers', { ...stamps(this.ctx), key: EXPORTS_MARKER, at: cutoff }))) {
+      await this.ctx.db.updateTable('markers').set({ at: cutoff, updated_at: now }).where('key', '=', EXPORTS_MARKER).where('at', '<', cutoff).execute();
+    }
+    return count;
+  }
+
   /** Earlier access exports hold copies of the data: wipe them on erasure. */
   private async wipeExports(ref: PrincipalRef, db: Db): Promise<void> {
     const rows = await db.selectFrom('data_requests').select(['id', 'response'])
@@ -354,7 +389,7 @@ export class Requests {
     let state: DataRequest['export_state'] = null;
     if (row.type === 'access' && stored && !full) {
       response = null;
-      if (isErasedMarker(stored)) state = 'erased';
+      if (isErasedMarker(stored)) state = parseJson<any>(stored, null).export;
       else if (Cipher.isEncrypted(stored)) state = this.cipher?.canDecrypt(stored) ? 'available' : 'unreadable';
       else state = exportState(parseJson(stored, null));
     } else {
@@ -385,13 +420,16 @@ export class Requests {
   }
 }
 
+/** An export replaced by the erased or expired marker (plain JSON, no personal data). */
 function isErasedMarker(stored: string): boolean {
-  return !Cipher.isEncrypted(stored) && parseJson<any>(stored, null)?.export === 'erased';
+  if (Cipher.isEncrypted(stored)) return false;
+  const e = parseJson<any>(stored, null)?.export;
+  return e === 'erased' || e === 'expired';
 }
 
 function exportState(response: Record<string, any> | null): DataRequest['export_state'] {
   const e = response?.export;
-  if (e === 'erased' || e === 'unreadable') return e;
+  if (e === 'erased' || e === 'expired' || e === 'unreadable') return e;
   return typeof e === 'object' && e !== null ? 'available' : null;
 }
 

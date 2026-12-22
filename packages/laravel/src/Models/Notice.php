@@ -24,6 +24,9 @@ class Notice extends Model
 {
     protected string $baseTable = 'notices';
 
+    /** Internal: the version key (locale + purposes). */
+    protected $hidden = ['scope_hash'];
+
     protected $casts = [
         'purpose_keys' => 'array',
         'data_items' => 'array',

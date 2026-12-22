@@ -38,6 +38,7 @@ Declared in config, synced to the table on install/deploy (`sahmati:sync` / `sah
 | `complaint_info` | string | How to complain to the Board, Rule 3(c)(iii) |
 | `contact` | string | DPO / contact person, s.6(3), Rule 9 |
 | `published_at` | timestamp \| null | Published notices are immutable |
+| `scope_hash` | string | Internal: SHA-256 hex of `locale + "\n" + sorted purpose keys joined by ","`. Unique with `version`, so two publishes at once cannot take the same version |
 
 ## Consent record (append-only)
 | Field | Type | Notes |
@@ -52,7 +53,7 @@ Declared in config, synced to the table on install/deploy (`sahmati:sync` / `sah
 | `ip`, `user_agent` | string \| null | |
 | `at` | timestamp | |
 
-Rows MUST NOT be updated or deleted except by consent-record retention (default 7 years after the last action for that principal + purpose).
+Rows MUST NOT be updated or deleted except by consent-record retention (default 7 years after the last action for that principal + purpose), and except that an erasure clears `ip` and `user_agent` (H-7).
 
 ## Guardian
 | Field | Type | Notes |
@@ -65,7 +66,7 @@ Rows MUST NOT be updated or deleted except by consent-record retention (default 
 | `verified_at` | timestamp \| null | |
 
 ## Nominee (s.14)
-principal ref, `name`, `contact`, `added_at`, `revoked_at`.
+principal ref, `name`, `contact`, `added_at`, `revoked_at`. An erasure revokes nominees and clears `name` and `contact` (H-7).
 
 ## Principal state
 | Field | Notes |
@@ -90,7 +91,7 @@ principal ref, `name`, `contact`, `added_at`, `revoked_at`.
 | `details` | object | Free form (e.g. fields to correct) |
 | `due_at` | timestamp | `created_at` + grievance period |
 | `rejected_reason` | enum `unverifiable` \| `frivolous` \| `legal_retention` \| `not_a_principal` \| `other` + text | s.12(3), s.15 |
-| `response` | object \| null | MUST include the contact info (Rule 9) |
+| `response` | object \| null | MUST include the contact info (Rule 9). For an `access` request, `export` is the data bundle, or `"erased"` (wiped by an erasure), `"expired"` (after `requests.export_days`, H-8) or `"unreadable"` (encrypted with a key no longer configured) |
 | `completed_at` | timestamp \| null | |
 
 ## Hold (blocks erasure)
@@ -100,7 +101,7 @@ principal ref, `name`, `contact`, `added_at`, `revoked_at`.
 | `kind` | enum `legal` \| `rule_8_3` \| `purpose` |
 | `law_ref` | e.g. "PMLA s.12, 5 years" |
 | `scope` | string[]: data items or resources held |
-| `until` | timestamp \| null (null = until released) |
+| `until` | timestamp \| null (null = until released; releasing a hold sets `until` to now) |
 | `resource` | string \| null: the one resource a `rule_8_3` hold keeps; null for other holds |
 | `resource_hash` | SHA-256 hex of `resource`; unique per principal ref |
 

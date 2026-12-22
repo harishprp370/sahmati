@@ -67,6 +67,26 @@ export class Principals {
     return (await this.state(ref))!.erasure_generation ?? 0;
   }
 
+  /**
+   * After an erasure (H-7): remove personal data Sahmati itself keeps about the person. Consent
+   * records keep what was decided, for which notice and when (s.6(10)) but lose `ip` and
+   * `user_agent`; closed requests lose their `details` (messages, fields to correct); nominees are
+   * revoked and their name and contact cleared.
+   */
+  async scrub(p: PrincipalLike, db: Db = this.ctx.db): Promise<void> {
+    const ref = principalRef(p);
+    const now = iso(this.ctx.clock.now());
+    await db.updateTable('consents').set({ ip: null, user_agent: null })
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id)
+      .where((eb) => eb.or([eb('ip', 'is not', null), eb('user_agent', 'is not', null)])).execute();
+    await db.updateTable('data_requests').set({ details: null, updated_at: now })
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id)
+      .where('details', 'is not', null).where('status', 'in', ['completed', 'rejected']).execute();
+    await db.updateTable('nominees').set((eb) => ({ name: '', contact: '', updated_at: now, revoked_at: eb.fn.coalesce('revoked_at', eb.val(now)) }))
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id)
+      .where((eb) => eb.or([eb('name', '!=', ''), eb('contact', '!=', ''), eb('revoked_at', 'is', null)])).execute();
+  }
+
   markChild(p: PrincipalLike, isChild = true) {
     return this.set(p, { is_child: isChild });
   }

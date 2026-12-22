@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { type Context, type Db, isDuplicate, stamps } from './context.js';
+import { ErrorCode, SahmatiError } from './errors.js';
 import { type Hold, hold as toHold } from './records.js';
 import { iso, json, type PrincipalLike, type PrincipalRef, principalColumns, principalRef } from './support.js';
 
@@ -21,6 +22,20 @@ export class Holds {
       until: until === null ? null : iso(new Date(until)), scope: json(scope), resource: null, resource_hash: null,
     };
     await db.insertInto('holds').values(row).execute();
+    return toHold(row);
+  }
+
+  /**
+   * End a hold now (H-2): its `until` becomes now, so it stops covering anything and the retention
+   * job erases what it kept (H-3). The row stays as a record. Ending an already ended hold
+   * changes nothing.
+   */
+  async release(id: string, at: Date = this.ctx.clock.now()): Promise<Hold> {
+    const atIso = iso(at);
+    await this.ctx.db.updateTable('holds').set({ until: atIso, updated_at: iso(this.ctx.clock.now()) })
+      .where('id', '=', id).where((eb) => eb.or([eb('until', 'is', null), eb('until', '>', atIso)])).execute();
+    const row = await this.ctx.db.selectFrom('holds').selectAll().where('id', '=', id).executeTakeFirst();
+    if (!row) throw new SahmatiError(ErrorCode.NOT_FOUND, `Hold ${id} not found.`);
     return toHold(row);
   }
 

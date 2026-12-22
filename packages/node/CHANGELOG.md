@@ -12,6 +12,15 @@ Scale and config:
 - Config validation now matches Laravel's `sahmati:validate`: purpose keys must be lowercase letters, digits or `_`; every purpose needs a `description` (Rule 3(b)(ii)); `erasure.mode` must be `anonymise` or `delete`; `children.age_threshold` must be 1 to 18. **Breaking**: a config with a purpose that has no description now fails at start-up. Spec cases `config-004` to `config-007`.
 - `isDuplicate()` (used for every "insert once" guard) recognises unique-key violations by driver error code (Postgres 23505, MySQL 1062, SQLite UNIQUE/PRIMARY KEY) instead of any message mentioning "constraint", so a NOT NULL or length error is no longer swallowed as "already exists" (review 2.2).
 
+Data and schema (review 2.3 – 2.7):
+
+- An erasure (request or inactivity) now also removes personal data from Sahmati's own records (spec H-7): consent records lose `ip` and `user_agent` (the decision, notice and time stay as proof), closed requests lose `details`, and nominees are revoked with name and contact cleared. New `principals.scrub()`. Request details and nominees are still stored in plain text until then; encrypt the database if that matters to you.
+- Access exports expire (spec H-8): new `requests.export_days` (default 30). The retention job replaces older exports with `export: 'expired'` (new `export_state` value `expired`), reading only exports that became due since its last run. New `requests.expireExports()`; `retention.run()` returns `exports_expired`.
+- Pruning (spec H-9), off by default: `retention.prune_after_days` (at least `log_hold_days`) makes the retention job delete processing and sharing logs, closed non-erasure requests, delivered or failed processor notifications and ended holds older than that. New `retention.prune()`; `run()` returns `pruned`.
+- New `holds.release(id, at?)`: ends a hold (sets `until`) so the retention job erases what it kept. Spec conformance op `hold.release`, case `retention-006`.
+- Notice versions are unique per locale and set of purposes (`notices.scope_hash`, unique with `version`); a publish that loses a race takes the next version. Schema step 7 (`SCHEMA_VERSION` 7) adds and backfills the column. If an existing database already has two notices with the same version for the same purposes, the unique index cannot be created: renumber one first.
+- Spec cases `config-008` (`prune_after_days` below `log_hold_days`) and `config-009` (`export_days` below 1).
+
 ### Node review, 1.3 (processor duties survive a crash)
 
 - New: processor notifications, the same feature as the Laravel package. A processor with `notify: { webhook, secret?, headers?, timeout? }` or `notify: { handler }` (a function passed as `createSahmati({ notifiers })`) gets one `sahmati_processor_notifications` row per withdrawal (`instruction: 'stop_processing'`, s.6(6)) and erasure (`instruction: 'erase'`, s.8(7)(b)). The row is written in the same transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim, and sent after commit.

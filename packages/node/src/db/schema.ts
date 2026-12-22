@@ -19,6 +19,8 @@ export interface PurposeTable extends Base {
 export interface NoticeTable extends Base {
   purpose_keys: string; version: number; locale: string; body: string; data_items: string;
   withdraw_url: string; rights_url: string; complaint_info: string; contact: string; published_at: string | null;
+  /** sha256 of locale + purpose keys: unique with version (schema step 7). Null only before step 7 ran. */
+  scope_hash: string | null;
 }
 export interface ConsentTable extends Base, Principal {
   purpose_key: string; notice_id: string | null; action: string; actor: string; actor_ref: string | null;

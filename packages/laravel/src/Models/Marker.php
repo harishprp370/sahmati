@@ -4,6 +4,7 @@ namespace Sahmati\Laravel\Models;
 
 use Carbon\CarbonInterface;
 use Illuminate\Support\Str;
+use Sahmati\Laravel\Support\InsertOnce;
 
 /**
  * @property string $key
@@ -21,11 +22,11 @@ class Marker extends Model
     public static function once(string $key, callable $callback): bool
     {
         $model = new self;
-        $inserted = static::query()->insertOrIgnore([
+        $inserted = InsertOnce::into(static::query(), [
             $model->getKeyName() => (string) Str::ulid(),
             'key' => $key, 'at' => now(), 'created_at' => now(), 'updated_at' => now(),
         ]);
-        if ($inserted === 0) {
+        if (! $inserted) {
             return false;   // another run got here first
         }
 

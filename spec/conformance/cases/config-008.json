@@ -1,0 +1,22 @@
+{
+  "id": "config-008",
+  "rules": [
+    "H-9",
+    "Rule 8(3)"
+  ],
+  "title": "prune_after_days below log_hold_days is invalid",
+  "config": {
+    "retention": {
+      "prune_after_days": 100
+    }
+  },
+  "steps": [
+    {
+      "op": "config.validate",
+      "expect": {
+        "ok": false,
+        "error": "INVALID_CONFIG"
+      }
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Sahmati\Laravel\Notices\NoticeManager;
+
+// Additive changes from the Node review's section 2 (spec/data-model.md), equal to the Node
+// package's schema steps 7 and 8:
+// - notices.scope_hash, unique with version: two publishes at once can't take the same version.
+return new class extends Migration
+{
+    private function t(string $name): string
+    {
+        return config('sahmati.table_prefix', 'sahmati_').$name;
+    }
+
+    public function up(): void
+    {
+        if (! Schema::hasColumn($this->t('notices'), 'scope_hash')) {
+            Schema::table($this->t('notices'), function (Blueprint $table) {
+                $table->string('scope_hash', 64)->nullable();
+            });
+        }
+        DB::table($this->t('notices'))->whereNull('scope_hash')->orderBy('id')->chunkById(500, function ($notices) {
+            foreach ($notices as $n) {
+                DB::table($this->t('notices'))->where('id', $n->id)
+                    ->update(['scope_hash' => NoticeManager::scopeHash($n->locale, (array) json_decode((string) $n->purpose_keys, true))]);
+            }
+        });
+        Schema::table($this->t('notices'), function (Blueprint $table) {
+            $table->unique(['scope_hash', 'version'], $this->t('notices').'_scope_version_unique');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table($this->t('notices'), function (Blueprint $table) {
+            $table->dropUnique($this->t('notices').'_scope_version_unique');
+            $table->dropColumn('scope_hash');
+        });
+    }
+};

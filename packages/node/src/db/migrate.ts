@@ -18,7 +18,7 @@ function principal(t: Builder): Builder {
 }
 
 /** The schema this version of Sahmati expects: the number of the last step below. */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 interface Step {
   version: number;
@@ -77,6 +77,12 @@ const STEPS: Step[] = [
       .execute();
     await index('processor_notifications_due', 'processor_notifications', ['status', 'next_attempt_at']);
     await index('processor_notifications_ref', 'processor_notifications', ['principal_type', 'principal_id']);
+  } },
+  // Two publishes at once could both take the same notice version (review 2.7).
+  { version: 7, run: async ({ db, index }) => {
+    await addNullable(db, 'notices', [['scope_hash', 'varchar(64)']]);
+    await backfillScopeHash(db);
+    await index('notices_scope_version', 'notices', ['scope_hash', 'version'], true);
   } },
 ];
 
@@ -337,6 +343,33 @@ async function addMissing(db: Kysely<any>, name: string, columns: [string, strin
       const e = error as { code?: string; errno?: number; message?: string };
       // Postgres 42701, MySQL ER_DUP_FIELDNAME, SQLite "duplicate column name".
       if (!(e.code === '42701' || e.errno === 1060 || /duplicate column/i.test(String(e.message)))) throw error;
+    }
+  }
+}
+
+/** Add nullable columns that may already exist. */
+async function addNullable(db: Kysely<any>, name: string, columns: [string, string][]): Promise<void> {
+  for (const [column, type] of columns) {
+    try {
+      await db.schema.alterTable(name).addColumn(column, type as 'text').execute();
+    } catch (error) {
+      const e = error as { code?: string; errno?: number; message?: string };
+      if (!(e.code === '42701' || e.errno === 1060 || /duplicate column/i.test(String(e.message)))) throw error;
+    }
+  }
+}
+
+/** The key notice versions are counted under: one locale and one set of purposes. */
+export function noticeScopeHash(locale: string, purposeKeys: string[]): string {
+  return createHash('sha256').update(`${locale}\n${[...new Set(purposeKeys)].sort().join(',')}`).digest('hex');
+}
+
+async function backfillScopeHash(db: Kysely<any>): Promise<void> {
+  for (;;) {
+    const batch = await db.selectFrom('notices').select(['id', 'locale', 'purpose_keys']).where('scope_hash', 'is', null).limit(500).execute();
+    if (batch.length === 0) return;
+    for (const n of batch) {
+      await db.updateTable('notices').set({ scope_hash: noticeScopeHash(n.locale, JSON.parse(n.purpose_keys)) }).where('id', '=', n.id).execute();
     }
   }
 }

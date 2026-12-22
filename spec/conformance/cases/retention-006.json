@@ -1,0 +1,96 @@
+{
+  "id": "retention-006",
+  "rules": [
+    "H-2",
+    "H-3"
+  ],
+  "title": "Releasing a hold lets the retention job erase what it kept",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "data.add",
+      "args": {
+        "principal": "u1",
+        "resource": "users/1"
+      }
+    },
+    {
+      "op": "hold.add",
+      "args": {
+        "principal": "u1",
+        "kind": "legal",
+        "law_ref": "Court order 12/2027"
+      },
+      "save": "h1"
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "erasure",
+        "identity_method": "session"
+      },
+      "save": "r1"
+    },
+    {
+      "op": "request.complete",
+      "args": {
+        "request": "$r1.id"
+      },
+      "expect": {
+        "ok": true,
+        "request": {
+          "status": "completed",
+          "response": {
+            "erased": []
+          }
+        },
+        "holds": [
+          {
+            "kind": "legal"
+          }
+        ]
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": []
+      }
+    },
+    {
+      "op": "hold.release",
+      "args": {
+        "hold": "$h1.id"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": [
+          {
+            "event": "principal.erased",
+            "items": [
+              "users/1"
+            ],
+            "processors": []
+          }
+        ]
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": []
+      }
+    }
+  ]
+}

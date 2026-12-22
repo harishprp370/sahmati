@@ -20,6 +20,7 @@ use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Logs\ProcessingLogger;
 use Sahmati\Laravel\Models\DataRequest;
 use Sahmati\Laravel\Models\Erasure;
+use Sahmati\Laravel\Models\Marker;
 use Sahmati\Laravel\Models\Nominee;
 use Sahmati\Laravel\PersonalData\PersonalDataRegistry;
 use Sahmati\Laravel\Principals\PrincipalManager;
@@ -34,6 +35,8 @@ use Throwable;
  */
 class RequestManager
 {
+    private const EXPORTS_MARKER = 'requests.exports_expired_until';
+
     public function __construct(
         private Config $config,
         private Dispatcher $events,
@@ -241,6 +244,7 @@ class RequestManager
                 'completed_at' => now(),
                 'progress' => ['sources' => $progress['sources'] ?? []],   // identifiers are no longer needed
             ]);
+            $this->principals->scrub($ref);   // H-7, after the request is closed so its own details go too
         });
 
         // Events go out only after the data is committed (processors may act on them).
@@ -361,6 +365,34 @@ class RequestManager
     public function find(DataRequest|string $request): DataRequest
     {
         return $request instanceof DataRequest ? $request : DataRequest::query()->findOrFail($request);
+    }
+
+    /**
+     * Access exports are copies of the person's data: replace those completed more than
+     * requests.export_days ago with an 'expired' marker (review 2.4). Only exports that became due
+     * since the last run are read.
+     */
+    public function expireExports(): int
+    {
+        $cutoff = now()->subDays(max(1, (int) $this->config->get('sahmati.requests.export_days', 30)));
+        $since = Marker::query()->where('key', self::EXPORTS_MARKER)->value('at');
+        $count = 0;
+        DataRequest::query()->where('type', 'access')->where('status', 'completed')->whereNotNull('response')
+            ->where('completed_at', '<=', $cutoff)
+            ->when($since !== null, fn ($q) => $q->where('completed_at', '>', $since))
+            ->lazyById(500)
+            ->each(function (DataRequest $r) use (&$count) {
+                if (in_array($r->response['export'] ?? null, ['erased', 'expired'], true)) {
+                    return;
+                }
+                $r->update(['response' => $this->withContact(['export' => 'expired'])]);
+                $count++;
+            });
+        Marker::query()->upsert([[
+            'id' => (string) Str::ulid(), 'key' => self::EXPORTS_MARKER, 'at' => $cutoff, 'created_at' => now(), 'updated_at' => now(),
+        ]], ['key'], ['at', 'updated_at']);
+
+        return $count;
     }
 
     /** Earlier access exports hold copies of the data: wipe them too. */

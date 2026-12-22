@@ -1,4 +1,5 @@
-import { type Context, type Db, insertOnce, stamps } from './context.js';
+import { type Context, type Db, insertOnce, isDuplicate, stamps } from './context.js';
+import { noticeScopeHash } from './db/migrate.js';
 import { ErrorCode, SahmatiError } from './errors.js';
 import type { Purposes } from './purposes.js';
 import { type Notice, type NoticeDelivery, notice as toNotice, noticeDelivery } from './records.js';
@@ -37,18 +38,25 @@ export class Notices {
     }
 
     const keysJson = json(keys)!;
-    const notice = await this.ctx.db.transaction().execute(async (trx) => {
-      const last = await trx.selectFrom('notices').select((eb) => eb.fn.max('version').as('v'))
-        .where('locale', '=', locale).where('purpose_keys', '=', keysJson).executeTakeFirst();
+    const scopeHash = noticeScopeHash(locale, keys);
+    // (scope_hash, version) is unique: if another publish takes the version first, take the next.
+    let notice: Notice | null = null;
+    for (let attempt = 0; notice === null; attempt++) {
+      const last = await this.ctx.db.selectFrom('notices').select((eb) => eb.fn.max('version').as('v'))
+        .where('scope_hash', '=', scopeHash).executeTakeFirst();
       const row = {
         ...stamps(this.ctx), ...fields, locale, purpose_keys: keysJson, data_items: json(dataItems)!,
-        version: Number(last?.v ?? 0) + 1,
+        version: Number(last?.v ?? 0) + 1, scope_hash: scopeHash,
         body: overrides.body ?? defaultBody(defs, dataItems, fields),
         published_at: iso(this.ctx.clock.now()),
       };
-      await trx.insertInto('notices').values(row).execute();
-      return toNotice(row);
-    });
+      try {
+        await this.ctx.db.insertInto('notices').values(row).execute();
+        notice = toNotice(row);
+      } catch (error) {
+        if (!isDuplicate(error) || attempt >= 4) throw error;
+      }
+    }
 
     this.ctx.events.emit({ event: 'notice.published', at: iso(this.ctx.clock.now()), notice_id: notice.id, version: notice.version, purpose_keys: notice.purpose_keys });
     return notice;

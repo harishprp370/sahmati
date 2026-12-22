@@ -44,6 +44,7 @@ Every Sahmati port MUST pass every case in `cases/`. Each port writes a small **
 | `request.reject` | `request`, `reason` | request |
 | `log.process` | `principal`, `action`, `purpose`, `resource` | log |
 | `hold.add` | `principal`, `kind`, `law_ref`, `until` | hold |
+| `hold.release` | `hold` (id) | hold (`until` = now) |
 | `jobs.deadlines` | — | events |
 | `jobs.retention` | — | events |
 | `breach.record` | breach fields | breach |

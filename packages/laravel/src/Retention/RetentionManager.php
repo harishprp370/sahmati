@@ -20,9 +20,14 @@ use Sahmati\Laravel\Models\DataRequest;
 use Sahmati\Laravel\Models\Hold;
 use Sahmati\Laravel\Models\Marker;
 use Sahmati\Laravel\Models\PrincipalState;
+use Sahmati\Laravel\Models\ProcessingLog;
+use Sahmati\Laravel\Models\ProcessorNotification;
+use Sahmati\Laravel\Models\SharingLog;
 use Sahmati\Laravel\PersonalData\PersonalDataRegistry;
+use Sahmati\Laravel\Principals\PrincipalManager;
 use Sahmati\Laravel\Processors\ProcessorNotifier;
 use Sahmati\Laravel\Purposes\PurposeRegistry;
+use Sahmati\Laravel\Requests\RequestManager;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 /**
@@ -41,7 +46,7 @@ class RetentionManager
         private PurposeRegistry $purposes,
     ) {}
 
-    /** @return array{erased: int, retention_due: int, inactivity_notices: int, inactivity_erased: int} */
+    /** @return array{erased: int, retention_due: int, inactivity_notices: int, inactivity_erased: int, exports_expired: int, pruned: int} */
     public function run(): array
     {
         return [
@@ -49,7 +54,43 @@ class RetentionManager
             'retention_due' => $this->purposeRetention(),
             'inactivity_notices' => $this->inactivityNotices(),
             'inactivity_erased' => $this->inactivityErasure(),
+            'exports_expired' => app(RequestManager::class)->expireExports(),
+            'pruned' => $this->prune(),
         ];
+    }
+
+    /**
+     * Delete Sahmati's own records older than retention.prune_after_days (off by default; review
+     * 2.5): processing and sharing logs, closed requests other than erasures (this job reads
+     * those), sent or failed processor notifications, and holds that ended. Consents, notices,
+     * markers and erasure records are kept: they are proof, or guard one-time actions.
+     */
+    public function prune(): int
+    {
+        $days = $this->config->get('sahmati.retention.prune_after_days');
+        if ($days === null) {
+            return 0;
+        }
+        $cutoff = now()->subDays(max((int) $days, (int) $this->config->get('sahmati.retention.log_hold_days', 365)));
+        $batches = [
+            ProcessingLog::query()->where('at', '<', $cutoff),
+            SharingLog::query()->where('at', '<', $cutoff),
+            DataRequest::query()->whereIn('status', ['completed', 'rejected'])->where('type', '!=', 'erasure')->where('updated_at', '<', $cutoff),
+            ProcessorNotification::query()->whereIn('status', ['delivered', 'failed'])->where('updated_at', '<', $cutoff),
+            Hold::query()->whereNotNull('until')->where('until', '<', $cutoff),
+        ];
+        $count = 0;
+        foreach ($batches as $query) {
+            // Select a batch of ids, then delete them: MySQL allows no LIMIT in a DELETE subquery.
+            do {
+                $ids = (clone $query)->limit(500)->pluck('id')->all();
+                if ($ids !== []) {
+                    $count += $query->getModel()->newQuery()->whereKey($ids)->delete();
+                }
+            } while (count($ids) === 500);
+        }
+
+        return $count;
     }
 
     /**
@@ -249,6 +290,7 @@ class RetentionManager
                     $erased = [];
                     $complete = false;
                 }
+                app(PrincipalManager::class)->scrub($ref);   // H-7
                 // Processors are told even if one of our own sources failed: their copy is separate.
                 $this->events->dispatch(new PrincipalErased($ref, $erased, $this->allProcessors()));
                 // Not anonymised while a source failed: eraseReleased() must still pick them up.

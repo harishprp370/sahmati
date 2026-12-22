@@ -2,8 +2,17 @@
 
 // The Node review's section 2 and item 1.9, applied to both packages so they stay equal.
 
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Sahmati\Laravel\Facades\Sahmati;
+use Sahmati\Laravel\Models\Consent;
+use Sahmati\Laravel\Models\DataRequest;
+use Sahmati\Laravel\Models\Marker;
+use Sahmati\Laravel\Models\Nominee;
+use Sahmati\Laravel\Models\Notice;
+use Sahmati\Laravel\Support\InsertOnce;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 it('only passes people to the erase handlers when a hold has ended (1.9)', function () {
@@ -38,4 +47,61 @@ it('validates processor notify settings like Node', function () {
     config()->set('sahmati.processors.mailer.notify', ['webhook' => 'not a url', 'timeout' => 0]);
     expect(Sahmati::validateConfig())->toContain('processors.mailer.notify.webhook must be an http(s) URL.')
         ->toContain('processors.mailer.notify.timeout must be a positive number of seconds.');
+});
+
+it('2.2: only unique-key violations count as already there', function () {
+    $row = ['id' => (string) Str::ulid(), 'key' => 'k', 'at' => now(), 'created_at' => now(), 'updated_at' => now()];
+    expect(InsertOnce::into(Marker::query(), $row))->toBeTrue()
+        ->and(InsertOnce::into(Marker::query(), ['id' => (string) Str::ulid()] + $row))->toBeFalse();
+    expect(fn () => InsertOnce::into(Marker::query(), ['id' => (string) Str::ulid(), 'key' => null] + $row))
+        ->toThrow(QueryException::class);
+});
+
+it('2.3: an erasure clears request details, consent ip and user agent, and nominees', function () {
+    Sahmati::personalData()->handler('records', export: fn () => [], erase: fn () => [], for: 'user');
+    Sahmati::notices()->publish(['marketing']);
+    $ref = new PrincipalRef('user', '1');
+    Sahmati::consents()->grant($ref, 'marketing', ['ip' => '10.0.0.1', 'user_agent' => 'Firefox']);
+    Sahmati::requests()->complete(Sahmati::requests()->open($ref, 'nomination', 'otp', ['name' => 'Asha', 'contact' => 'asha@example.test']));
+    Sahmati::requests()->complete(Sahmati::requests()->open($ref, 'grievance', 'otp', ['message' => 'My phone is 98765']));
+    Sahmati::requests()->complete(Sahmati::requests()->open($ref, 'erasure', 'otp', ['message' => 'Delete me']));
+
+    expect(Consent::query()->get(['ip', 'user_agent'])->toArray())->toBe([['ip' => null, 'user_agent' => null]])
+        ->and(DataRequest::query()->whereNotNull('details')->count())->toBe(0);
+    $nominee = Nominee::query()->sole();
+    expect($nominee->name)->toBe('')->and($nominee->contact)->toBe('')->and($nominee->revoked_at)->not->toBeNull();
+});
+
+it('2.4: access exports expire after requests.export_days', function () {
+    $req = Sahmati::requests()->complete(Sahmati::requests()->open(new PrincipalRef('user', '1'), 'access', 'session'));
+    Carbon::setTestNow(now()->addDays(29));
+    expect(Sahmati::retention()->run()['exports_expired'])->toBe(0);
+    Carbon::setTestNow(now()->addDays(2));
+    expect(Sahmati::retention()->run()['exports_expired'])->toBe(1)
+        ->and(Sahmati::retention()->run()['exports_expired'])->toBe(0)
+        ->and($req->fresh()->response)->toBe(['contact' => config('sahmati.contact'), 'export' => 'expired']);
+});
+
+it('2.5: prunes old logs, closed requests and ended holds only when configured', function () {
+    config()->set('sahmati.retention.prune_after_days', 400);
+    $ref = new PrincipalRef('user', '1');
+    Sahmati::log($ref, 'read', 'account', 'orders/1');
+    Sahmati::requests()->reject(Sahmati::requests()->open($ref, 'grievance', 'otp'), 'frivolous');
+    Sahmati::requests()->reject(Sahmati::requests()->open(new PrincipalRef('user', '2'), 'erasure', 'otp'), 'unverifiable');
+    Carbon::setTestNow(now()->addDays(399));
+    expect(Sahmati::retention()->prune())->toBe(0);
+    Carbon::setTestNow(now()->addDays(766));
+    expect(Sahmati::retention()->prune())->toBe(3)
+        ->and(DataRequest::query()->pluck('type')->all())->toBe(['erasure']);
+    config()->set('sahmati.retention.prune_after_days', 100);
+    expect(implode(' ', Sahmati::validateConfig()))->toContain('prune_after_days');
+});
+
+it('2.7: notice versions are unique per locale and purposes', function () {
+    $a = Sahmati::notices()->publish(['marketing']);
+    $b = Sahmati::notices()->publish(['marketing']);
+    expect([$a->version, $b->version])->toBe([1, 2])
+        ->and($a->toArray())->not->toHaveKey('scope_hash');
+    expect(fn () => Notice::query()->create($a->only(['purpose_keys', 'locale', 'body', 'data_items', 'withdraw_url', 'rights_url', 'complaint_info', 'contact']) + ['version' => 2, 'scope_hash' => $a->scope_hash]))
+        ->toThrow(UniqueConstraintViolationException::class);
 });

@@ -79,6 +79,15 @@ class ConfigValidator
             $errors[] = 'requests.response_days must be between 1 and 90 (R-1, Rule 14(3)).';
         }
 
+        $exportDays = $config['requests']['export_days'] ?? 30;
+        if (! is_int($exportDays) || $exportDays < 1) {
+            $errors[] = 'requests.export_days must be a whole number of days, at least 1.';
+        }
+        $prune = $config['retention']['prune_after_days'] ?? null;
+        if ($prune !== null && (! is_int($prune) || $prune < max(365, (int) ($config['retention']['log_hold_days'] ?? 365)))) {
+            $errors[] = 'retention.prune_after_days must be empty or a whole number of days, at least retention.log_hold_days (Rule 8(3)).';
+        }
+
         if (($config['retention']['log_hold_days'] ?? 365) < 365) {
             $errors[] = 'retention.log_hold_days must be at least 365 (Rule 8(3)).';
         }

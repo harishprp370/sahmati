@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model as Eloquent;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Sahmati\Laravel\Models\Hold;
+use Sahmati\Laravel\Support\InsertOnce;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 /**
@@ -37,6 +38,21 @@ class HoldManager
             'until' => $until,
             'scope' => $scope,
         ]);
+    }
+
+    /**
+     * End a hold now (H-2): its `until` becomes now, so it no longer covers anything and the
+     * retention job erases what it kept (H-3). The row stays as a record; an ended hold is unchanged.
+     */
+    public function release(Hold|string $hold, ?DateTimeInterface $at = null): Hold
+    {
+        $hold = $hold instanceof Hold ? $hold : Hold::query()->findOrFail($hold);
+        $at ??= now();
+        Hold::query()->whereKey($hold->getKey())
+            ->where(fn ($q) => $q->whereNull('until')->orWhere('until', '>', $at))
+            ->update(['until' => $at, 'updated_at' => now()]);
+
+        return $hold->refresh();
     }
 
     /** @return Collection<int, Hold> */
@@ -72,7 +88,7 @@ class HoldManager
         }
 
         $key = $ref->columns() + ['resource_hash' => hash('sha256', $resource)];
-        $inserted = Hold::query()->insertOrIgnore($key + [
+        $inserted = InsertOnce::into(Hold::query(), $key + [
             'id' => (string) Str::ulid(),
             'kind' => 'rule_8_3',
             'resource' => $resource,
@@ -83,7 +99,7 @@ class HoldManager
             'updated_at' => now(),
         ]);
 
-        if ($inserted === 0) {
+        if (! $inserted) {
             Hold::query()->where($key)->where('until', '<', $until)->update(['until' => $until, 'updated_at' => now()]);
         }
     }

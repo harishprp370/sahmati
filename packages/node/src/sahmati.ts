@@ -96,7 +96,7 @@ export class Sahmati {
     this.requests = new Requests(this.ctx, this.principals, this.personalData, this.holds, this.logs, this.consents, this.purposes,
       cipher, this.processors);
     this.breaches = new Breaches(this.ctx);
-    this.retention = new Retention(this.ctx, this.principals, this.personalData, this.holds, this.purposes, this.processors);
+    this.retention = new Retention(this.ctx, this.principals, this.personalData, this.holds, this.purposes, this.processors, this.requests);
   }
 
   /** Create Sahmati's tables (idempotent) and sync purposes from config. */

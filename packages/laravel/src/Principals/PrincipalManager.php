@@ -5,7 +5,10 @@ namespace Sahmati\Laravel\Principals;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Model as Eloquent;
 use InvalidArgumentException;
+use Sahmati\Laravel\Models\Consent;
+use Sahmati\Laravel\Models\DataRequest;
 use Sahmati\Laravel\Models\Guardian;
+use Sahmati\Laravel\Models\Nominee;
 use Sahmati\Laravel\Models\PrincipalState;
 use Sahmati\Laravel\Support\PrincipalRef;
 
@@ -29,6 +32,25 @@ class PrincipalManager
      * Start a new erasure for the person (H-6): the erasure generation goes up by one, so data
      * that came back after an earlier erasure is erased again. Returns the new generation.
      */
+    /**
+     * After an erasure (H-7): remove personal data Sahmati itself keeps about the person.
+     * Consent records keep what was decided, for which notice and when (s.6(10)) but lose ip and
+     * user agent; closed requests lose their details; nominees are revoked and cleared.
+     */
+    public function scrub(Eloquent|PrincipalRef|array $principal): void
+    {
+        $ref = PrincipalRef::from($principal);
+        Consent::query()->where($ref->columns())
+            ->where(fn ($q) => $q->whereNotNull('ip')->orWhereNotNull('user_agent'))
+            ->update(['ip' => null, 'user_agent' => null]);
+        DataRequest::query()->where($ref->columns())->whereNotNull('details')
+            ->whereIn('status', ['completed', 'rejected'])->update(['details' => null, 'updated_at' => now()]);
+        Nominee::query()->where($ref->columns())->whereNull('revoked_at')->update(['revoked_at' => now()]);
+        Nominee::query()->where($ref->columns())
+            ->where(fn ($q) => $q->where('name', '!=', '')->orWhere('contact', '!=', ''))
+            ->update(['name' => '', 'contact' => '', 'updated_at' => now()]);
+    }
+
     public function startErasure(Eloquent|PrincipalRef|array $principal): int
     {
         $ref = PrincipalRef::from($principal);

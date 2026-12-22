@@ -5,6 +5,8 @@ namespace Sahmati\Laravel\Notices;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Sahmati\Laravel\Events\NoticeDelivered;
 use Sahmati\Laravel\Events\NoticePublished;
@@ -12,6 +14,7 @@ use Sahmati\Laravel\Exceptions\SahmatiException;
 use Sahmati\Laravel\Models\Notice;
 use Sahmati\Laravel\Models\NoticeDelivery;
 use Sahmati\Laravel\Purposes\PurposeRegistry;
+use Sahmati\Laravel\Support\InsertOnce;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 /**
@@ -63,24 +66,45 @@ class NoticeManager
             );
         }
 
-        $version = 1 + (int) Notice::query()
-            ->where('locale', $locale)
-            ->get(['purpose_keys', 'version'])
-            ->filter(fn (Notice $n) => $n->purpose_keys === $purposeKeys)
-            ->max('version');
-
-        $notice = Notice::query()->create($fields + [
-            'purpose_keys' => $purposeKeys,
-            'version' => $version,
-            'locale' => $locale,
-            'body' => $overrides['body'] ?? $this->defaultBody($definitions, $dataItems, $fields),
-            'data_items' => $dataItems,
-            'published_at' => now(),
-        ]);
+        // (scope_hash, version) is unique: if another publish takes the version first, take the next.
+        $scopeHash = self::scopeHash($locale, $purposeKeys);
+        for ($attempt = 0; ; $attempt++) {
+            $version = 1 + (int) Notice::query()->where('scope_hash', $scopeHash)->max('version');
+            try {
+                $notice = DB::transaction(fn () => Notice::query()->create($fields + [
+                    'purpose_keys' => $purposeKeys,
+                    'scope_hash' => $scopeHash,
+                    'version' => $version,
+                    'locale' => $locale,
+                    'body' => $overrides['body'] ?? $this->defaultBody($definitions, $dataItems, $fields),
+                    'data_items' => $dataItems,
+                    'published_at' => now(),
+                ]));
+                break;
+            } catch (UniqueConstraintViolationException $e) {
+                if ($attempt >= 4) {
+                    throw $e;
+                }
+            }
+        }
 
         $this->events->dispatch(new NoticePublished($notice));
 
         return $notice;
+    }
+
+    /**
+     * The key notice versions are counted under: one locale and one set of purposes. Same as
+     * the Node package's.
+     *
+     * @param  list<string>  $purposeKeys
+     */
+    public static function scopeHash(string $locale, array $purposeKeys): string
+    {
+        $keys = array_values(array_unique(array_map('strval', $purposeKeys)));
+        sort($keys, SORT_STRING);
+
+        return hash('sha256', $locale."\n".implode(',', $keys));
     }
 
     /** Latest published notice covering the purpose, in the locale or falling back to English (N-3). */
@@ -133,7 +157,7 @@ class NoticeManager
             }
 
             // Claim first (unique index), so a parallel run can't send twice.
-            $claimed = NoticeDelivery::query()->insertOrIgnore($ref->columns() + [
+            $claimed = InsertOnce::into(NoticeDelivery::query(), $ref->columns() + [
                 'id' => (string) Str::ulid(),
                 'notice_id' => $notice->id,
                 'channel' => $channel,
@@ -141,7 +165,7 @@ class NoticeManager
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
-            if ($claimed === 0) {
+            if (! $claimed) {
                 continue;
             }
             $delivery = NoticeDelivery::query()->where('notice_id', $notice->id)->where($ref->columns())->first();

@@ -63,11 +63,13 @@ return [
 
     'requests' => [
         'response_days' => 30,             // 1–90 (Rule 14(3))
+        'export_days' => 30,               // access exports read as "expired" after this many days
     ],
 
     'retention' => [
         'log_hold_days' => 365,            // at least 365 (Rule 8(3))
         'rules_commencement' => '2027-05-13',
+        'prune_after_days' => null,        // null = keep; else delete old logs, closed requests (not erasures), sent notifications, ended holds; >= log_hold_days
         'inactivity' => [
             'enabled' => false,
             'class' => null,               // not used yet (recorded for the future); ecommerce | gaming | social_media (Third Schedule)

@@ -10,6 +10,15 @@ Scale and config:
 - The retention job's erasure of released items (H-3) only loads people with no active hold left or a hold that ended since its last complete run (the `retention.released_until` marker), instead of every restricted person every day.
 - Fixed: when an erase source failed during an inactivity erasure, the person could still be marked anonymised and was then never retried.
 - `sahmati:validate` also checks processor `notify` settings like the Node package: exactly one of `webhook` or `class`, an http(s) webhook URL, a positive `timeout`. Spec cases `config-004` to `config-007` cover the checks both packages now share (purpose key format, `description`, `erasure.mode`, `children.age_threshold`).
+- "Insert once" guards (Rule 8(3) holds, markers, notice deliveries, erasure records) no longer use `insertOrIgnore()`, which on MySQL and SQLite also ignores NOT NULL and length errors. New `Support\InsertOnce` inserts in a savepoint and treats only `UniqueConstraintViolationException` as "already there".
+
+Data and schema:
+- An erasure (request or inactivity) now also removes personal data from Sahmati's own records (spec H-7): consent records lose `ip` and `user_agent`, closed requests lose `details`, and nominees are revoked with name and contact cleared. New `PrincipalManager::scrub()`.
+- Access exports expire (spec H-8): new `requests.export_days` (default 30); the retention job replaces older exports with `export: 'expired'`. New `RequestManager::expireExports()`; `RetentionManager::run()` returns `exports_expired`.
+- Pruning (spec H-9), off by default: `retention.prune_after_days`. New `RetentionManager::prune()`; `run()` returns `pruned`.
+- New `HoldManager::release($hold, $at = null)`: ends a hold so the retention job erases what it kept (conformance case `retention-006`).
+- Notice versions are unique per locale and set of purposes (`notices.scope_hash`, unique with `version`; hidden from `toArray()`). A publish that loses a race takes the next version.
+- New migration `update_sahmati_tables_0_3` (additive): run `php artisan sahmati:install` and `php artisan migrate`.
 
 ### Processor notifications are saved with the change (PN-4)
 - The `ProcessorNotification` rows are now written in the same database transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim (they were written by the `ConsentWithdrawn` / `PrincipalErased` listeners after the change, so a crash in between lost them). A rolled-back withdrawal leaves no row. Send jobs are still dispatched after commit.

@@ -1,0 +1,21 @@
+{
+  "id": "config-009",
+  "rules": [
+    "H-8"
+  ],
+  "title": "export_days below 1 is invalid",
+  "config": {
+    "requests": {
+      "export_days": 0
+    }
+  },
+  "steps": [
+    {
+      "op": "config.validate",
+      "expect": {
+        "ok": false,
+        "error": "INVALID_CONFIG"
+      }
+    }
+  ]
+}

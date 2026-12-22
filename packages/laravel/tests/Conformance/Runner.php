@@ -22,7 +22,7 @@ class Runner
         'clock.set', 'clock.advance', 'principal.set', 'principal.touch', 'data.add', 'notice.publish',
         'consent.grant', 'consent.deny', 'consent.withdraw', 'consent.has', 'consent.state',
         'guardian.add', 'config.validate',
-        'request.open', 'request.complete', 'request.reject', 'log.process', 'hold.add', 'jobs.deadlines', 'jobs.retention', 'breach.record',
+        'request.open', 'request.complete', 'request.reject', 'log.process', 'hold.add', 'hold.release', 'jobs.deadlines', 'jobs.retention', 'breach.record',
     ];
 
     /** @var list<SahmatiEvent> */
@@ -104,6 +104,7 @@ class Runner
                 'request.reject' => Sahmati::requests()->reject($a['request'], $a['reason'] ?? null)->toArray(),
                 'log.process' => Sahmati::log($this->ref($a['principal']), $a['action'], $a['purpose'] ?? null, $a['resource'] ?? null)->toArray(),
                 'hold.add' => Sahmati::holds()->add($this->ref($a['principal']), $a['kind'], $a['law_ref'] ?? null, isset($a['until']) ? Carbon::parse($a['until']) : null)->toArray(),
+                'hold.release' => Sahmati::holds()->release($a['hold'])->toArray(),
                 'jobs.deadlines' => Sahmati::checkDeadlines(),
                 'jobs.retention' => Sahmati::retention()->run(),
                 'breach.record' => Sahmati::breaches()->record($a)->toArray(),

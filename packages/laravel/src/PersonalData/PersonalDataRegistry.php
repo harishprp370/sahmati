@@ -15,6 +15,7 @@ use Sahmati\Laravel\Connectors\HttpSource;
 use Sahmati\Laravel\Connectors\StorageSource;
 use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Models\Erasure;
+use Sahmati\Laravel\Support\InsertOnce;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 /**
@@ -237,7 +238,7 @@ class PersonalDataRegistry
         $new = [];
         foreach ((array) ($handler['erase'])($ref, $skip) as $resource) {
             $resource = (string) $resource;
-            $inserted = Erasure::query()->insertOrIgnore($ref->columns() + [
+            $inserted = InsertOnce::into(Erasure::query(), $ref->columns() + [
                 'id' => (string) Str::ulid(),
                 'source' => $name,
                 'resource' => $resource,
@@ -248,7 +249,7 @@ class PersonalDataRegistry
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
-            if ($inserted > 0) {
+            if ($inserted) {
                 $new[] = $resource;
             }
         }

@@ -11,8 +11,8 @@ const dates = <R extends Record<string, unknown>>(row: R, keys: string[]): R => 
 };
 const BASE = ['created_at', 'updated_at'];
 
-export type Notice = Omit<Selectable<T.NoticeTable>, 'purpose_keys' | 'data_items'> & { purpose_keys: string[]; data_items: string[] };
-export const notice = (r: Selectable<T.NoticeTable>): Notice =>
+export type Notice = Omit<Selectable<T.NoticeTable>, 'purpose_keys' | 'data_items' | 'scope_hash'> & { purpose_keys: string[]; data_items: string[] };
+export const notice = ({ scope_hash: _, ...r }: Selectable<T.NoticeTable>): Notice =>
   dates({ ...r, purpose_keys: parseJson(r.purpose_keys, []), data_items: parseJson(r.data_items, []) }, [...BASE, 'published_at']);
 
 export type Consent = Selectable<T.ConsentTable>;
@@ -38,7 +38,7 @@ export type DataRequest = Omit<Selectable<T.DataRequestTable>, 'details' | 'resp
    * Access requests: the stored export is `available`, was `erased`, or is `unreadable` (written
    * with an encryption key that is no longer configured). Null for other requests or no export.
    */
-  export_state: 'available' | 'erased' | 'unreadable' | null;
+  export_state: 'available' | 'erased' | 'expired' | 'unreadable' | null;
 };
 export const dataRequest = (r: Selectable<T.DataRequestTable>): DataRequest =>
   dates({ ...r, details: parseJson(r.details, null), response: parseJson(r.response, null), progress: parseJson(r.progress, null), export_state: null },

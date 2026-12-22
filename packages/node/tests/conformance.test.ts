@@ -73,6 +73,7 @@ async function runCase(c: any): Promise<void> {
         case 'request.reject': data = await s.requests.reject(a.request, a.reason ?? null); break;
         case 'log.process': data = await s.log(ref(a.principal), a.action, a.purpose ?? null, a.resource ?? null); break;
         case 'hold.add': data = await s.holds.add(ref(a.principal), a.kind, a.law_ref ?? null, a.until ?? null); break;
+        case 'hold.release': data = await s.holds.release(a.hold); break;
         case 'jobs.deadlines': data = await s.checkDeadlines(); break;
         case 'jobs.retention': data = await s.retention.run(); break;
         case 'breach.record': data = await s.breaches.record(a); break;

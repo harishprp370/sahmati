@@ -61,10 +61,20 @@ export interface SahmatiConfig {
   };
   /** Not used yet: mark children with `principals.markChild()`. */
   children: { age_threshold: number };
-  requests: { response_days: number };
+  requests: {
+    response_days: number;
+    /** Days an access export is kept after completion; then it reads as `expired` (review 2.4). */
+    export_days: number;
+  };
   retention: {
     log_hold_days: number;
     rules_commencement: string;
+    /**
+     * Delete Sahmati's own old records after this many days: processing and sharing logs, closed
+     * requests other than erasures, sent or failed processor notifications, and ended holds.
+     * null (default): keep them. At least `log_hold_days` (Rule 8(3)).
+     */
+    prune_after_days: number | null;
     inactivity: {
       enabled: boolean;
       /** Not used yet (recorded for the future): Third Schedule class. */
@@ -91,10 +101,11 @@ export const defaults: SahmatiConfig = {
   processors: {},
   consent: { on_failure: 'closed', cache_ttl_seconds: 60, record_retention_years: 7 },
   children: { age_threshold: 18 },
-  requests: { response_days: 30 },
+  requests: { response_days: 30, export_days: 30 },
   retention: {
     log_hold_days: 365,
     rules_commencement: '2027-05-13',
+    prune_after_days: null,
     inactivity: { enabled: false, class: null, period_days: 1095, notice_hours: 48 },
   },
   breach: { report_hours: 72 },
@@ -137,6 +148,12 @@ export function validateConfig(config: SahmatiConfig): string[] {
   if (config.breach.report_hours < 1 || config.breach.report_hours > 72) errors.push('breach.report_hours must be between 1 and 72 (Rule 7(2)(b)).');
   if (!['closed', 'cache', 'open'].includes(config.consent.on_failure)) errors.push('consent.on_failure must be closed, cache or open.');
   if (!isDate(config.retention.rules_commencement)) errors.push('retention.rules_commencement must be a date like 2027-05-13.');
+  const exportDays = config.requests.export_days;
+  if (!Number.isInteger(exportDays) || exportDays < 1) errors.push('requests.export_days must be a whole number of days, at least 1.');
+  const prune = config.retention.prune_after_days;
+  if (prune != null && (!Number.isInteger(prune) || prune < Math.max(365, config.retention.log_hold_days))) {
+    errors.push('retention.prune_after_days must be empty or a whole number of days, at least retention.log_hold_days (Rule 8(3)).');
+  }
   const period = config.retention.inactivity.period_days;
   if (!Number.isInteger(period) || period < 1) errors.push('retention.inactivity.period_days must be a whole number of days, at least 1.');
   if (typeof config.table_prefix !== 'string' || !/^[A-Za-z0-9_]*$/.test(config.table_prefix)) {

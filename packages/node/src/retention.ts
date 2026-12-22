@@ -5,7 +5,8 @@ import type { PersonalData } from './personal-data.js';
 import type { Principals } from './principals.js';
 import type { Processors } from './processors.js';
 import type { Purposes } from './purposes.js';
-import type { PrincipalStateTable } from './db/schema.js';
+import type { PrincipalStateTable, SahmatiDatabase } from './db/schema.js';
+import type { Requests } from './requests.js';
 import { addDays, addHours, iso, type PrincipalRef } from './support.js';
 import { type Selectable, sql } from 'kysely';
 
@@ -15,7 +16,7 @@ import { type Selectable, sql } from 'kysely';
  */
 export class Retention {
   constructor(private ctx: Context, private principals: Principals, private personalData: PersonalData,
-    private holds: Holds, private purposes: Purposes, private processors: Processors) {}
+    private holds: Holds, private purposes: Purposes, private processors: Processors, private requests: Requests) {}
 
   async run() {
     return {
@@ -23,7 +24,41 @@ export class Retention {
       retention_due: await this.purposeRetention(),
       inactivity_notices: await this.inactivityNotices(),
       inactivity_erased: await this.inactivityErasure(),
+      exports_expired: await this.requests.expireExports(),
+      pruned: await this.prune(),
     };
+  }
+
+  /**
+   * Delete Sahmati's own records older than `retention.prune_after_days` (off by default; review
+   * 2.5): processing and sharing logs, closed requests other than erasures (the retention job reads
+   * those), sent or failed processor notifications, and holds that ended. Consents, notices,
+   * markers and erasure records are kept: they are proof, or guard one-time actions.
+   */
+  async prune(): Promise<number> {
+    const days = this.ctx.config.retention.prune_after_days;
+    if (days == null) return 0;
+    const cutoff = iso(addDays(this.ctx.clock.now(), -Math.max(days, this.ctx.config.retention.log_hold_days)));
+    const db = this.ctx.db;
+    const batches: [keyof SahmatiDatabase & string, (q: any) => any][] = [
+      ['processing_logs', (q) => q.where('at', '<', cutoff)],
+      ['sharing_logs', (q) => q.where('at', '<', cutoff)],
+      ['data_requests', (q) => q.where('status', 'in', ['completed', 'rejected']).where('type', '!=', 'erasure').where('updated_at', '<', cutoff)],
+      ['processor_notifications', (q) => q.where('status', 'in', ['delivered', 'failed']).where('updated_at', '<', cutoff)],
+      ['holds', (q) => q.where('until', 'is not', null).where('until', '<', cutoff)],
+    ];
+    let count = 0;
+    for (const [table, filter] of batches) {
+      // Select a batch of ids, then delete them: MySQL allows no LIMIT in a DELETE subquery.
+      for (;;) {
+        const ids = (await filter((db as any).selectFrom(table).select('id')).limit(PAGE).execute()).map((r: { id: string }) => r.id);
+        if (ids.length === 0) break;
+        await (db as any).deleteFrom(table).where('id', 'in', ids).execute();
+        count += ids.length;
+        if (ids.length < PAGE) break;
+      }
+    }
+    return count;
   }
 
   /** H-3: after a completed erasure, erase items whose holds have ended; mark anonymised when none are left. */
@@ -177,6 +212,7 @@ export class Retention {
         complete = false;
         this.ctx.events.reportError(error);   // the rest is erased by eraseReleased() on a later run
       }
+      await this.principals.scrub(ref);   // H-7
       this.processors.dispatch(notifications);
       this.ctx.events.emit({ event: 'principal.erased', at: iso(now), principal: ref, items: erased, processors });
       // Not anonymised while a source failed: eraseReleased() must still pick the person up.
