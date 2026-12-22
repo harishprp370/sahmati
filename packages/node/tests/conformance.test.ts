@@ -77,6 +77,8 @@ async function runCase(c: any): Promise<void> {
         case 'jobs.deadlines': data = await s.checkDeadlines(); break;
         case 'jobs.retention': data = await s.retention.run(); break;
         case 'breach.record': data = await s.breaches.record(a); break;
+        case 'breach.report': data = await s.breaches.markReported(a.breach); break;
+        case 'breach.close': data = await s.breaches.close(a.breach); break;
         case 'config.validate': {
           const errors = s.validateConfig();
           if (errors.length) throw new SahmatiError('INVALID_CONFIG', errors.join(' '));
@@ -92,7 +94,7 @@ async function runCase(c: any): Promise<void> {
     const r: Result = { ok: true, data, events: captured };
     if (op.startsWith('consent.') && !['consent.has', 'consent.state'].includes(op)) r.record = data;
     if (op === 'consent.has' || op === 'consent.state') r.value = data.value;
-    if (op === 'breach.record') r.breach = data;
+    if (op.startsWith('breach.')) r.breach = data;
     if (op.startsWith('request.')) {
       r.request = data;
       r.holds = data?.response?.holds ?? [];

@@ -97,13 +97,13 @@ class RequestManager
         return $request;
     }
 
-    /** Mark as being worked on. */
-    public function start(DataRequest|string $request): DataRequest
+    /** Mark as being worked on. `$by`: your staff reference, saved as `handled_by`. */
+    public function start(DataRequest|string $request, ?string $by = null): DataRequest
     {
         // Never reopen a closed request: that would let an erasure run twice.
-        return DB::transaction(function () use ($request) {
+        return DB::transaction(function () use ($request, $by) {
             $fresh = $this->lockOpen($this->find($request));
-            $fresh->update(['status' => 'in_progress']);
+            $fresh->update(['status' => 'in_progress'] + $this->handler($by));
 
             return $fresh;
         });
@@ -113,7 +113,7 @@ class RequestManager
      * Complete a request (R-3, R-4, R-5, R-8). Access and erasure are done here;
      * for correction/update/completion/grievance the app makes the change, then calls this.
      */
-    public function complete(DataRequest|string $request, array $response = []): DataRequest
+    public function complete(DataRequest|string $request, array $response = [], ?string $by = null): DataRequest
     {
         $request = $this->find($request);
         if ($request->isClosed()) {
@@ -126,7 +126,7 @@ class RequestManager
                     "No registered personal data source can erase data of principal type '{$ref->type}'; the request stays open.");
             }
 
-            return $this->startErasure($request, $response);
+            return $this->startErasure($request, $response, $by);
         }
 
         $ref = new PrincipalRef($request->principal_type, $request->principal_id);
@@ -135,7 +135,7 @@ class RequestManager
             $response['export'] = $this->export($ref);
         }
 
-        DB::transaction(function () use (&$request, $ref, $response) {
+        DB::transaction(function () use (&$request, $ref, $response, $by) {
             $request = $this->lockOpen($request);
             if ($request->type === 'nomination') {
                 $this->addNominee($ref, $request->details ?? []);
@@ -144,7 +144,7 @@ class RequestManager
                 'status' => 'completed',
                 'response' => $this->withContact($response),
                 'completed_at' => now(),
-            ]);
+            ] + $this->handler($by));
         });
 
         $this->events->dispatch(new RequestCompleted($ref, $request, []));
@@ -157,14 +157,14 @@ class RequestManager
      * queue it finishes before this returns; on a real queue it completes in the background.
      * Calling complete() again on a stuck request retries only the sources that failed.
      */
-    private function startErasure(DataRequest $request, array $response): DataRequest
+    private function startErasure(DataRequest $request, array $response, ?string $by = null): DataRequest
     {
-        DB::transaction(function () use (&$request, $response) {
+        DB::transaction(function () use (&$request, $response, $by) {
             $request = $this->lockOpen($request);
             $progress = $request->progress ?? [];
             $progress['response'] = $response + ($progress['response'] ?? []);
             $progress['sources'] ??= [];
-            $request->update(['status' => 'in_progress', 'progress' => $progress]);
+            $request->update(['status' => 'in_progress', 'progress' => $progress] + $this->handler($by));
         });
 
         RunErasure::dispatch($request->id);
@@ -259,7 +259,11 @@ class RequestManager
     }
 
     /** Reject with a reason (R-6, s.15). */
-    public function reject(DataRequest|string $request, ?string $reason, ?string $note = null): DataRequest
+    /**
+     * Reject with a reason (R-6). A rejected erasure lifts the restriction. An erasure that has
+     * started (some data may already be gone) can't be rejected: finish it with complete().
+     */
+    public function reject(DataRequest|string $request, ?string $reason, ?string $note = null, ?string $by = null): DataRequest
     {
         if ($reason === null || ! in_array($reason, DataRequest::REJECT_REASONS, true)) {
             throw SahmatiException::make(SahmatiException::REJECT_NEEDS_REASON,
@@ -267,8 +271,12 @@ class RequestManager
         }
 
         $ref = null;
-        DB::transaction(function () use (&$request, $reason, $note, &$ref) {
+        DB::transaction(function () use (&$request, $reason, $note, $by, &$ref) {
             $request = $this->lockOpen($this->find($request));
+            if ($request->type === 'erasure' && $request->progress !== null) {
+                throw SahmatiException::make(SahmatiException::ERASURE_STARTED,
+                    "Erasure request {$request->id} has started erasing data; finish it with complete() (R-6).");
+            }
             $ref = new PrincipalRef($request->principal_type, $request->principal_id);
 
             $request->update([
@@ -276,7 +284,7 @@ class RequestManager
                 'rejected_reason' => $reason,
                 'rejected_note' => $note,
                 'response' => $this->withContact(['reason' => $reason, 'note' => $note]),
-            ]);
+            ] + $this->handler($by));
 
             // A rejected erasure must not lead to erasure: lift the restriction
             // unless another erasure request is still open.
@@ -435,5 +443,11 @@ class RequestManager
     private function allProcessors(): array
     {
         return array_map('strval', array_keys($this->config->get('sahmati.processors', [])));
+    }
+
+    /** @return array<string, string> */
+    private function handler(?string $by): array
+    {
+        return $by !== null && $by !== '' ? ['handled_by' => $by] : [];
     }
 }

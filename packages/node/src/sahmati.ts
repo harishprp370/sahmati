@@ -9,7 +9,7 @@ import { TablePrefixPlugin } from './db/prefix.js';
 import type { SahmatiDatabase } from './db/schema.js';
 import { type EventName, Events, type Listener } from './events.js';
 import { Holds } from './holds.js';
-import { type LogAction, Logs } from './logs.js';
+import { type LogAction, type LogOptions, Logs } from './logs.js';
 import { Notices } from './notices.js';
 import { PersonalData } from './personal-data.js';
 import { Principals } from './principals.js';
@@ -106,7 +106,7 @@ export class Sahmati {
   }
 
   /** Listen to an event (or '*' for all). Returns an unsubscribe function. */
-  on(event: EventName | '*', listener: Listener): () => void {
+  on<E extends EventName | '*'>(event: E, listener: Listener<E>): () => void {
     return this.events.on(event, listener);
   }
 
@@ -116,8 +116,10 @@ export class Sahmati {
   }
 
   /** Shortcut for `logs.log`. */
-  log(principal: PrincipalLike, action: LogAction, purpose: string | null = null, resource: string | null = null) {
-    return this.logs.log(principal, action, purpose, resource);
+  log(principal: PrincipalLike, action: LogAction, options?: LogOptions | string | null, resource: string | null = null) {
+    return options !== null && typeof options === 'object'
+      ? this.logs.log(principal, action, options)
+      : this.logs.log(principal, action, { purpose: options ?? null, resource });
   }
 
   /** Run every few minutes: request.overdue, breach reminders, and processor notifications that are due. */

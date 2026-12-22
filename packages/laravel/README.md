@@ -239,6 +239,8 @@ Sahmati::requests()->complete($req);   // erases what isn't held, lists what is 
                                        // (runs as the RunErasure job: on a real queue it finishes in the background)
 
 Sahmati::requests()->reject($req, 'frivolous', 'Reason shown to the person');   // a reason is required
+// start(), complete() and reject() take by: 'staff:42', saved as handled_by (the staff console fills it in).
+// An erasure that has started erasing can't be rejected (ERASURE_STARTED): complete it.
 ```
 
 Erasure **restricts** the person straight away. Rejecting it lifts the restriction; nothing is erased unless the request is completed. A purpose can keep running during a restriction if a hold names it: `Sahmati::holds()->add($user, 'legal', 'GST Act s.36', $until, ['purpose:billing'])`. Anything under a hold is kept, and the retention job erases it once the hold ends.

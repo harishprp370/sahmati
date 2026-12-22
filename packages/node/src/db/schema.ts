@@ -47,6 +47,8 @@ export interface DataRequestTable extends Base, Principal {
   type: string; status: string; actor: string; identity_method: string; details: string | null; due_at: string;
   rejected_reason: string | null; rejected_note: string | null; response: string | null; progress: string | null;
   overdue_notified_at: string | null; completed_at: string | null;
+  /** Who started, completed or rejected it last (staff reference you pass); null when not given. */
+  handled_by: string | null;
 }
 export interface HoldTable extends Base, Principal {
   kind: string; law_ref: string | null; scope: string | null; until: string | null;

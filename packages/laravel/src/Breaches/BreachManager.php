@@ -55,40 +55,68 @@ class BreachManager
     }
 
     /** The Board was told "without delay" (Rule 7(2)(a)). */
-    public function markInitialNotice(Breach $breach, ?DateTimeInterface $at = null): Breach
+    public function markInitialNotice(Breach|string $breach, ?DateTimeInterface $at = null): Breach
     {
-        $breach->update(['initial_notice_at' => $at ?? now()]);
-
-        return $breach;
+        return $this->transition($breach, ['open', 'reported'], ['initial_notice_at' => $at ?? now()]);
     }
 
     /** The Board allowed more time (Rule 7(2)(b)). */
-    public function extend(Breach $breach, DateTimeInterface $until): Breach
+    public function extend(Breach|string $breach, DateTimeInterface $until): Breach
     {
+        $breach = $this->find($breach);
         if (CarbonImmutable::instance($until)->lte($breach->report_due_at)) {
             throw new InvalidArgumentException('An extension must move the deadline later.');
         }
-        // New deadline: reminders fire again for it.
-        $breach->update(['extension_until' => $until, 'report_due_at' => $until,
-            'due_soon_notified_at' => null, 'overdue_notified_at' => null]);
 
-        return $breach;
+        // New deadline: reminders fire again for it.
+        return $this->transition($breach, ['open'], ['extension_until' => $until, 'report_due_at' => $until,
+            'due_soon_notified_at' => null, 'overdue_notified_at' => null]);
     }
 
     /** Detailed report sent to the Board. */
-    public function markReported(Breach $breach, array $details = [], ?DateTimeInterface $at = null): Breach
+    public function markReported(Breach|string $breach, array $details = [], ?DateTimeInterface $at = null): Breach
     {
-        $breach->update(array_intersect_key($details, array_flip(['cause', 'mitigation', 'remediation', 'findings', 'likely_impact']))
+        return $this->transition($breach, ['open', 'reported'],
+            array_intersect_key($details, array_flip(['cause', 'mitigation', 'remediation', 'findings', 'likely_impact']))
             + ['reported_at' => $at ?? now(), 'status' => 'reported']);
-
-        return $breach;
     }
 
-    public function close(Breach $breach): Breach
+    /** Close a reported breach (B-5): an unreported one stays open so the overdue reminder still fires. */
+    public function close(Breach|string $breach): Breach
     {
-        $breach->update(['status' => 'closed']);
+        return $this->transition($breach, ['reported'], ['status' => 'closed']);
+    }
 
-        return $breach;
+    public function find(Breach|string $breach): Breach
+    {
+        if ($breach instanceof Breach) {
+            return $breach;
+        }
+
+        return Breach::query()->find($breach)
+            ?? throw SahmatiException::make(SahmatiException::NOT_FOUND, "Breach {$breach} not found.");
+    }
+
+    /**
+     * B-5: open → reported → closed. The update is conditional on the status, so two servers
+     * can't both move the same breach.
+     *
+     * @param  list<string>  $from
+     * @param  array<string, mixed>  $values
+     */
+    private function transition(Breach|string $breach, array $from, array $values): Breach
+    {
+        $breach = $this->find($breach);
+        $breach->fill($values);
+        $updated = Breach::query()->whereKey($breach->getKey())->whereIn('status', $from)
+            ->update($breach->getDirty() + ['updated_at' => now()]);
+        if ($updated !== 1) {
+            $status = Breach::query()->whereKey($breach->getKey())->value('status');
+            throw SahmatiException::make(SahmatiException::BREACH_STATE,
+                "Breach {$breach->id} is {$status}; this needs it to be ".implode(' or ', $from).' (B-5).');
+        }
+
+        return $breach->refresh();
     }
 
     /**

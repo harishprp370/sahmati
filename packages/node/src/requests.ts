@@ -52,7 +52,7 @@ export class Requests {
       ...s, ...principalColumns(ref), type, status: 'open', actor, identity_method: identityMethod,
       details: Object.keys(details).length ? json(details) : null,
       due_at: iso(addDays(this.ctx.clock.now(), this.ctx.config.requests.response_days)), // R-1
-      rejected_reason: null, rejected_note: null, response: null, progress: null, overdue_notified_at: null, completed_at: null,
+      rejected_reason: null, rejected_note: null, response: null, progress: null, overdue_notified_at: null, completed_at: null, handled_by: null,
     };
     // The request and the restriction are saved together (R-2), and events go out after commit.
     if (type === 'erasure') await this.principals.set(ref, {});   // the state row exists before the transaction
@@ -67,9 +67,9 @@ export class Requests {
     return request;
   }
 
-  /** Mark as being worked on. */
-  async start(id: string): Promise<DataRequest> {
-    const updated = await this.ctx.db.updateTable('data_requests').set({ status: 'in_progress', updated_at: iso(this.ctx.clock.now()) })
+  /** Mark as being worked on. `by`: your staff reference, saved as `handled_by`. */
+  async start(id: string, options: HandledBy = {}): Promise<DataRequest> {
+    const updated = await this.ctx.db.updateTable('data_requests').set({ status: 'in_progress', updated_at: iso(this.ctx.clock.now()), ...handler(options) })
       .where('id', '=', id).where('status', 'not in', CLOSED).executeTakeFirst();
     if (Number(updated.numUpdatedRows) !== 1) throw closed(id, (await this.find(id)).status);
     return this.find(id);
@@ -80,7 +80,7 @@ export class Requests {
    * the app makes the change first, then calls this. For erasure, see runErasure: a failing
    * source leaves the request in progress, and calling this again retries just that source.
    */
-  async complete(id: string, response: Record<string, unknown> = {}): Promise<DataRequest> {
+  async complete(id: string, response: Record<string, unknown> = {}, options: HandledBy = {}): Promise<DataRequest> {
     return this.once(id, async () => {
       const request = await this.openRequest(id);
       if (request.type === 'erasure') {
@@ -89,7 +89,7 @@ export class Requests {
           throw new SahmatiError(ErrorCode.NO_ERASURE_SOURCE,
             `No registered personal data source can erase data of principal type '${ref.type}'; the request stays open.`);
         }
-        return this.runErasure(request, response);
+        return this.runErasure(request, response, options);
       }
 
       const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
@@ -102,7 +102,7 @@ export class Requests {
 
       const done = await this.ctx.db.transaction().execute(async (trx) => {
         const now = iso(this.ctx.clock.now());
-        await this.close(trx, id, { status: 'completed', response: this.encode(withContact(this.ctx.config.contact, out)), completed_at: now, updated_at: now });
+        await this.close(trx, id, { status: 'completed', response: this.encode(withContact(this.ctx.config.contact, out)), completed_at: now, updated_at: now, ...handler(options) });
         if (request.type === 'nomination') {
           const d = request.details ?? {};
           await trx.insertInto('nominees').values({ ...stamps(this.ctx), ...principalColumns(ref), name: String(d.name), contact: String(d.contact), added_at: now, revoked_at: null }).execute();
@@ -120,7 +120,7 @@ export class Requests {
    * request. If one throws, the request stays `in_progress` with that source marked failed, and
    * the error is rethrown; calling complete() again retries only the failed sources.
    */
-  private async runErasure(request: DataRequest, response: Record<string, unknown>): Promise<DataRequest> {
+  private async runErasure(request: DataRequest, response: Record<string, unknown>, options: HandledBy): Promise<DataRequest> {
     const id = request.id;
     const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
     const progress: { sources: Record<string, { status: 'done' | 'failed'; error?: string; at: string }>; response?: Record<string, unknown>;
@@ -169,7 +169,7 @@ export class Requests {
     const done = await this.ctx.db.transaction().execute(async (trx) => {
       const now = iso(this.ctx.clock.now());
       const out = { ...progress.response, erased, ...(holds.length ? { holds } : {}) };
-      await this.close(trx, id, { status: 'completed', response: this.encode(withContact(this.ctx.config.contact, out)), completed_at: now, updated_at: now, progress: json({ sources: progress.sources }) });
+      await this.close(trx, id, { status: 'completed', response: this.encode(withContact(this.ctx.config.contact, out)), completed_at: now, updated_at: now, progress: json({ sources: progress.sources }), ...handler(options) });
       if (holds.length === 0) await this.principals.set(ref, { anonymised_at: now }, trx);
       await this.wipeExports(ref, trx);
       await this.principals.scrub(ref, trx);   // H-7
@@ -190,19 +190,25 @@ export class Requests {
     if (Number(updated.numUpdatedRows) !== 1) throw closed(id);
   }
 
-  /** Reject with a reason (R-6, s.15). A rejected erasure lifts the restriction. */
-  async reject(id: string, reason: RejectReason | null | undefined, note: string | null = null): Promise<DataRequest> {
+  /**
+   * Reject with a reason (R-6, s.15). A rejected erasure lifts the restriction. An erasure that has
+   * started (some data may already be gone) cannot be rejected: finish it with complete() (R-6).
+   */
+  async reject(id: string, reason: RejectReason | null | undefined, note: string | null = null, options: HandledBy = {}): Promise<DataRequest> {
     if (!reason || !REJECT_REASONS.includes(reason)) {
       throw new SahmatiError(ErrorCode.REJECT_NEEDS_REASON, `A rejection needs a reason: ${REJECT_REASONS.join(', ')} (R-6).`);
     }
     return this.once(id, async () => {
       const request = await this.openRequest(id);
+      if (request.type === 'erasure' && request.progress !== null) {
+        throw new SahmatiError(ErrorCode.ERASURE_STARTED, `Erasure request ${id} has started erasing data; finish it with complete() (R-6).`);
+      }
       const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
       const done = await this.ctx.db.transaction().execute(async (trx) => {
         const now = iso(this.ctx.clock.now());
         const updated = await trx.updateTable('data_requests')
-          .set({ status: 'rejected', rejected_reason: reason, rejected_note: note, response: this.encode(withContact(this.ctx.config.contact, { reason, note })), updated_at: now })
-          .where('id', '=', id).where('status', 'not in', CLOSED).executeTakeFirst();
+          .set({ status: 'rejected', rejected_reason: reason, rejected_note: note, response: this.encode(withContact(this.ctx.config.contact, { reason, note })), updated_at: now, ...handler(options) })
+          .where('id', '=', id).where('status', 'not in', CLOSED).where('progress', 'is', null).executeTakeFirst();
         if (Number(updated.numUpdatedRows) !== 1) throw closed(id);
         if (request.type === 'erasure' && !(await this.hasOpenErasure(ref, trx))) {
           await this.principals.set(ref, { restricted_at: null }, trx);
@@ -240,7 +246,7 @@ export class Requests {
       })),
       contact: this.ctx.config.contact,
     };
-    await this.logs.log(ref, 'export', null, null); // L-2 (an export is not data to hold)
+    await this.logs.log(ref, 'export'); // L-2 (an export is not data to hold)
     return bundle;
   }
 
@@ -457,4 +463,11 @@ function withContact(contact: string, response: Record<string, unknown>) {
 
 function closed(id: string, status = 'closed') {
   return new SahmatiError(ErrorCode.REQUEST_CLOSED, `Request ${id} is already ${status}.`);
+}
+
+/** Who handled a request: your staff reference (an id or email), saved as `handled_by`. */
+export interface HandledBy { by?: string | null }
+
+function handler(options: HandledBy): { handled_by?: string } {
+  return options.by ? { handled_by: String(options.by) } : {};
 }

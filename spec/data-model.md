@@ -2,7 +2,7 @@
 
 All tables are prefixed `sahmati_` and live in the app's own database. Field names below are canonical; ports MAY map them to idiomatic names but MUST keep the meaning.
 
-Common fields on every entity: `id` (ULID string), `created_at`, `updated_at` (UTC timestamps). When multi-tenancy is enabled, every table also has `tenant_id` and every query MUST be scoped by it.
+Common fields on every entity: `id` (ULID string), `created_at`, `updated_at` (UTC timestamps). Timestamps are shown as ISO 8601 UTC to the second (`2027-06-01T10:00:00Z`), in records, exports and events. When multi-tenancy is enabled, every table also has `tenant_id` and every query MUST be scoped by it.
 
 ## Principal reference
 The app's own user (or other person) is referenced, never copied:
@@ -94,6 +94,7 @@ principal ref, `name`, `contact`, `added_at`, `revoked_at`. An erasure revokes n
 | `rejected_reason` | enum `unverifiable` \| `frivolous` \| `legal_retention` \| `not_a_principal` \| `other` + text | s.12(3), s.15 |
 | `response` | object \| null | MUST include the contact info (Rule 9). For an `access` request, `export` is the data bundle, or `"erased"` (wiped by an erasure), `"expired"` (after `requests.export_days`, H-8) or `"unreadable"` (encrypted with a key no longer configured) |
 | `completed_at` | timestamp \| null | |
+| `handled_by` | string \| null | Staff reference of whoever last started, completed or rejected it |
 
 ## Hold (blocks erasure)
 | Field | Notes |
@@ -131,7 +132,7 @@ principal ref, `recipient_id` (processor or other fiduciary), `recipient_kind` (
 | `extension_until` | \| null |
 | `reported_at` | Detailed report sent |
 | `cause`, `mitigation`, `remediation`, `findings` | Rule 7(2)(b) |
-| `status` | enum `open` \| `reported` \| `closed` |
+| `status` | enum `open` \| `reported` \| `closed` (B-5: in that order only) |
 
 ## Breach notification (per affected person)
 `breach_id`, principal ref, `channel` (`account` \| `email` \| `sms` \| `whatsapp` \| `other`), `sent_at`, `content` (must cover Rule 7(1)(a)–(e)).

@@ -37,8 +37,11 @@ class SahmatiException extends RuntimeException
     /** B-5: the breach is not in a state that allows this (e.g. closing an unreported breach). */
     public const BREACH_STATE = 'BREACH_STATE';
 
-    /** R-2: an erasure whose sources have started running can't be rejected. */
+    /** R-6: an erasure that has started erasing can't be rejected. */
     public const ERASURE_STARTED = 'ERASURE_STARTED';
+
+    /** No record with that id. */
+    public const NOT_FOUND = 'NOT_FOUND';
 
     public function __construct(public readonly string $errorCode, string $message)
     {

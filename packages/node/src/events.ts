@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { PrincipalRef } from './support.js';
+import { isoOut, type PrincipalRef } from './support.js';
 
 /** Every event payload (spec/events.md). */
 export interface SahmatiEvent {
@@ -29,7 +29,33 @@ export type EventName =
   | 'retention.due'
   | 'processor.notification_failed';
 
-export type Listener = (event: SahmatiEvent) => void | Promise<void>;
+type P = PrincipalRef;
+/** The fields each event carries besides `event` and `at` (spec/events.md). */
+export interface EventPayloads {
+  'consent.granted': { principal: P; purpose: string; notice_id: string | null; actor: string; record_id: string };
+  'consent.denied': { principal: P; purpose: string; notice_id: string | null; record_id: string };
+  'consent.withdrawn': { principal: P; purpose: string; processors: string[]; record_id: string };
+  'notice.published': { notice_id: string; version: number; purpose_keys: string[] };
+  'notice.delivered': { principal: P; notice_id: string; channel: string; delivery_id: string };
+  'request.opened': { principal: P; request_id: string; type: string; due_at: string | null };
+  'request.completed': { principal: P; request_id: string; type: string; holds: unknown[] };
+  'request.rejected': { principal: P; request_id: string; reason: string };
+  'request.overdue': { principal: P; request_id: string; due_at: string };
+  'principal.restricted': { principal: P; request_id: string };
+  'principal.erased': { principal: P; items: string[]; processors: string[] };
+  'principal.inactivity_notice': { principal: P; erase_at: string };
+  'breach.recorded': { breach_id: string; report_due_at: string | null };
+  'breach.report_due_soon': { breach_id: string; report_due_at: string | null };
+  'breach.report_overdue': { breach_id: string };
+  'data.shared': { principal: P; recipient_id: string; data_items: string[] };
+  'retention.due': { principal: P; purpose: string; consent_id: string };
+  'processor.notification_failed': { principal: P; notification_id: string; processor: string; source_event: string; attempts: number; error: string };
+}
+
+/** The payload of one event, typed: `on('consent.withdrawn', (e) => e.processors)`. */
+export type EventOf<E extends EventName | '*'> = E extends EventName ? SahmatiEvent & { event: E } & EventPayloads[E] : SahmatiEvent;
+
+export type Listener<E extends EventName | '*' = '*'> = (event: EventOf<E>) => void | Promise<void>;
 
 /**
  * In-process events. Listeners run after the change is saved; a listener that throws
@@ -38,7 +64,7 @@ export type Listener = (event: SahmatiEvent) => void | Promise<void>;
 export class Events {
   private emitter = new EventEmitter();
 
-  on(name: EventName | '*', listener: Listener): () => void {
+  on<E extends EventName | '*'>(name: E, listener: Listener<E>): () => void {
     this.emitter.on(name, listener);
     return () => this.emitter.off(name, listener);
   }
@@ -49,6 +75,7 @@ export class Events {
   }
 
   emit(event: SahmatiEvent): void {
+    event.at = isoOut(event.at) ?? event.at;   // to the second, like every date Sahmati shows (2.26)
     for (const name of [event.event, '*']) {
       for (const listener of this.emitter.listeners(name) as Listener[]) {
         try {

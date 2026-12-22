@@ -18,7 +18,7 @@ function principal(t: Builder): Builder {
 }
 
 /** The schema this version of Sahmati expects: the number of the last step below. */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 interface Step {
   version: number;
@@ -90,6 +90,10 @@ const STEPS: Step[] = [
   { version: 8, run: async ({ db, index }) => {
     await addNullable(db, 'consents', [['seq', 'integer']]);
     await index('consents_seq', 'consents', ['principal_type', 'principal_id', 'purpose_key', 'seq'], true);
+  } },
+  // Who handled a request (review 2.22).
+  { version: 9, run: async ({ db }) => {
+    await addNullable(db, 'data_requests', [['handled_by', 'varchar(191)']]);
   } },
 ];
 

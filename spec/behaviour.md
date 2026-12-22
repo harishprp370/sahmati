@@ -39,7 +39,7 @@ Each rule has an ID. Conformance cases reference these IDs.
   - external erasures (files, HTTP) MUST NOT run inside a database transaction. Each source's outcome is recorded on the request, the request is `completed` only when every source has succeeded, and a failed source can be retried without repeating the others. Until then the request stays open (`in_progress`) and the principal stays restricted.
 - **R-4** An `access` request export MUST contain: personal data from registered export handlers, the processing summary (purposes + consent history), and the sharing log (s.11(1)).
 - **R-5** Every response (completed or rejected) MUST include the contact from config (Rule 9).
-- **R-6** A request may be rejected only with a `rejected_reason`.
+- **R-6** A request may be rejected only with a `rejected_reason`. An erasure request that has started erasing (it has `progress`) MUST NOT be rejected (`ERASURE_STARTED`): some data may already be gone, so it can only be completed. Ports SHOULD let the caller record who handled a request (`handled_by`).
 - **R-7** When `now > due_at` and status is not `completed`/`rejected`, the deadlines job emits `request.overdue` once.
 - **R-8** `nomination` requests create a Nominee on completion.
 - **R-9** Opening a request fails with `TOO_MANY_OPEN_REQUESTS` when the principal already has `requests.max_open` (default 10) requests that are not `completed` or `rejected`.
@@ -60,6 +60,7 @@ Each rule has an ID. Conformance cases reference these IDs.
 - **B-2** Recording a breach emits `breach.recorded`. The deadlines job emits `breach.report_due_soon` once from 24h before `report_due_at` (48h after awareness by default) and `breach.report_overdue` after `report_due_at` if `reported_at` is empty.
 - **B-3** A breach notification's content MUST include description, consequences, mitigation, safety steps and contact (Rule 7(1)(a)–(e)); sending fails otherwise.
 - **B-4** The report draft MUST include items Rule 7(2)(b)(i)–(vi), including a count of notifications sent.
+- **B-5** A breach moves `open` → `reported` → `closed`. Only a reported breach can be closed (an open one stays open, so the overdue reminder still fires); a closed breach cannot be reported, extended or have its initial notice recorded; only an open one can be extended. Any other change fails with `BREACH_STATE`; an unknown id fails with `NOT_FOUND`.
 
 ## Logs
 - **L-1** `share` actions MUST also write a sharing log entry.

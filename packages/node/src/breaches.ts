@@ -3,6 +3,8 @@ import { ErrorCode, SahmatiError } from './errors.js';
 import { type Breach, type BreachNotification, breach as toBreach, breachNotification } from './records.js';
 import { addHours, iso, isoOut, json, type PrincipalLike, principalColumns, principalRef } from './support.js';
 
+export type BreachStatus = 'open' | 'reported' | 'closed';
+
 export const BREACH_KINDS = ['confidentiality', 'integrity', 'availability'] as const;
 /** Rule 7(1)(a)–(e): what each affected person must be told. */
 export const NOTICE_FIELDS = ['description', 'consequences', 'mitigation', 'safety_steps', 'contact'] as const;
@@ -43,24 +45,25 @@ export class Breaches {
 
   /** The Board was told "without delay" (Rule 7(2)(a)). */
   markInitialNotice(id: string, at?: Date) {
-    return this.update(id, { initial_notice_at: iso(at ?? this.ctx.clock.now()) });
+    return this.update(id, ['open', 'reported'], { initial_notice_at: iso(at ?? this.ctx.clock.now()) });
   }
 
   /** The Board allowed more time. Reminders fire again for the new deadline. */
   async extend(id: string, until: Date): Promise<Breach> {
     const b = await this.find(id);
     if (iso(until) <= toIso(b.report_due_at)) throw new TypeError('An extension must move the deadline later.');
-    return this.update(id, { extension_until: iso(until), report_due_at: iso(until), due_soon_notified_at: null, overdue_notified_at: null });
+    return this.update(id, ['open'], { extension_until: iso(until), report_due_at: iso(until), due_soon_notified_at: null, overdue_notified_at: null });
   }
 
   /** Detailed report sent to the Board. */
   markReported(id: string, details: Partial<Record<'cause' | 'mitigation' | 'remediation' | 'findings' | 'likely_impact', string>> = {}, at?: Date) {
     const allowed = Object.fromEntries(Object.entries(details).filter(([k]) => ['cause', 'mitigation', 'remediation', 'findings', 'likely_impact'].includes(k)));
-    return this.update(id, { ...allowed, reported_at: iso(at ?? this.ctx.clock.now()), status: 'reported' });
+    return this.update(id, ['open', 'reported'], { ...allowed, reported_at: iso(at ?? this.ctx.clock.now()), status: 'reported' });
   }
 
+  /** Close a reported breach (B-5): an unreported one stays open so the overdue reminder still fires. */
   close(id: string) {
-    return this.update(id, { status: 'closed' });
+    return this.update(id, ['reported'], { status: 'closed' });
   }
 
   /** Record a notice sent to an affected person; checks Rule 7(1)(a)–(e) is covered (B-3). */
@@ -125,8 +128,15 @@ export class Breaches {
     return (await this.ctx.db.selectFrom('breaches').selectAll().orderBy('aware_at', 'desc').execute()).map(toBreach);
   }
 
-  private async update(id: string, values: Record<string, unknown>): Promise<Breach> {
-    await this.ctx.db.updateTable('breaches').set({ ...values, updated_at: iso(this.ctx.clock.now()) }).where('id', '=', id).execute();
+  /** B-5: open → reported → closed. A change from any other status fails with BREACH_STATE. */
+  private async update(id: string, from: BreachStatus[], values: Record<string, unknown>): Promise<Breach> {
+    const current = await this.find(id);
+    const r = await this.ctx.db.updateTable('breaches').set({ ...values, updated_at: iso(this.ctx.clock.now()) })
+      .where('id', '=', id).where('status', 'in', from).executeTakeFirst();
+    if (Number(r.numUpdatedRows) !== 1) {
+      const status = Number(r.numUpdatedRows) === 0 && from.includes(current.status as BreachStatus) ? (await this.find(id)).status : current.status;
+      throw new SahmatiError(ErrorCode.BREACH_STATE, `Breach ${id} is ${status}; this needs it to be ${from.join(' or ')} (B-5).`);
+    }
     return this.find(id);
   }
 

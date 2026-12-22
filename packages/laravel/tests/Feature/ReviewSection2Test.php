@@ -9,6 +9,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Sahmati\Laravel\Consent\ConsentMemo;
+use Sahmati\Laravel\Exceptions\SahmatiException;
 use Sahmati\Laravel\Facades\Sahmati;
 use Sahmati\Laravel\Models\Consent;
 use Sahmati\Laravel\Models\DataRequest;
@@ -151,4 +152,36 @@ it('2.14: a second withdrawal of the same grant is refused by the database', fun
         'action' => 'withdraw', 'actor' => 'self', 'source' => 'web', 'at' => now(), 'seq' => 2]))
         ->toThrow(UniqueConstraintViolationException::class);
     expect(Sahmati::consents()->withdraw($ref, 'marketing'))->toBeNull();
+});
+
+it('moves breaches open, reported, closed only (2.21, B-5)', function () {
+    $b = Sahmati::breaches()->record(['kind' => 'integrity', 'description' => 'Corrupted ledger']);
+    expect(fn () => Sahmati::breaches()->close($b->id))->toThrow(SahmatiException::class, 'needs it to be reported')
+        ->and(fn () => Sahmati::breaches()->close('01JZZZZZZZZZZZZZZZZZZZZZZZ'))->toThrow(SahmatiException::class, 'not found');
+    Sahmati::breaches()->markReported($b->id, ['cause' => 'Bad ACL']);
+    expect(fn () => Sahmati::breaches()->extend($b->id, now()->addDays(10)))->toThrow(SahmatiException::class)
+        ->and(Sahmati::breaches()->close($b)->status)->toBe('closed')
+        ->and(fn () => Sahmati::breaches()->markReported($b->id))->toThrow(SahmatiException::class)
+        ->and(fn () => Sahmati::breaches()->markInitialNotice($b->id))->toThrow(SahmatiException::class);
+});
+
+it('records who handled a request (2.22)', function () {
+    $u = new PrincipalRef('user', '1');
+    $r = Sahmati::requests()->open($u, 'grievance', 'otp');
+    expect(Sahmati::requests()->start($r, by: 'staff:7')->handled_by)->toBe('staff:7')
+        ->and(Sahmati::requests()->complete($r->id, [], by: 'staff:9')->handled_by)->toBe('staff:9');
+    $r2 = Sahmati::requests()->open($u, 'grievance', 'otp');
+    expect(Sahmati::requests()->reject($r2, 'frivolous', by: 'staff:3')->handled_by)->toBe('staff:3');
+});
+
+it('does not reject an erasure that has started (2.23)', function () {
+    $u = new PrincipalRef('user', '1');
+    Sahmati::personalData()->handler('flaky', export: fn () => [], erase: fn () => throw new RuntimeException('down'), for: 'user');
+    $r = Sahmati::requests()->open($u, 'erasure', 'otp');
+    try {
+        Sahmati::requests()->complete($r);
+    } catch (RuntimeException) {
+    }
+    expect(fn () => Sahmati::requests()->reject($r->id, 'frivolous'))->toThrow(SahmatiException::class, 'started erasing')
+        ->and(Sahmati::principals()->isRestricted($u))->toBeTrue();
 });

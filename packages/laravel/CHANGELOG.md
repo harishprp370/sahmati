@@ -34,6 +34,11 @@ HTTP:
 - The privacy centre lists the 50 newest requests and the 500 newest consent records (`PrivacyCentre::requestsFor($p, $limit)`, `ConsentLedger::history(..., $limit)`).
 - New `requests.max_open` (default 10): `RequestManager::open()` throws `TOO_MANY_OPEN_REQUESTS`, shown as a 422 (spec case `request-009`).
 
+Breaches and requests:
+- **Breaking** (spec B-5): breaches move `open` → `reported` → `closed`. `close()` needs a reported breach; `markReported()`, `markInitialNotice()` and `extend()` refuse a closed one and `extend()` a reported one, with `BREACH_STATE`. `BreachManager` methods also take an id; an unknown id throws the new `NOT_FOUND` code. New `BreachManager::find()`. Conformance case `breach-002`.
+- `RequestManager::start()`, `complete()` and `reject()` take `by:`, saved in the new `data_requests.handled_by` column (in `update_sahmati_tables_0_3`; if you already ran that migration from an unreleased build, roll it back and run it again). The staff console passes the signed-in user.
+- **Breaking** (spec R-6): rejecting an erasure that has started erasing throws `ERASURE_STARTED` instead of lifting the restriction.
+
 ### Processor notifications are saved with the change (PN-4)
 - The `ProcessorNotification` rows are now written in the same database transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim (they were written by the `ConsentWithdrawn` / `PrincipalErased` listeners after the change, so a crash in between lost them). A rolled-back withdrawal leaves no row. Send jobs are still dispatched after commit.
 - New `php artisan sahmati:processors --stuck` (`ProcessorNotifier::sendStuck()`): queues rows saved more than 15 minutes ago that were never attempted (the process stopped between commit and queueing). Schedule it.

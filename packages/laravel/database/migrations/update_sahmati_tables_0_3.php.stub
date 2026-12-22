@@ -7,10 +7,11 @@ use Illuminate\Support\Facades\Schema;
 use Sahmati\Laravel\Notices\NoticeManager;
 
 // Additive changes from the Node review's section 2 (spec/data-model.md), equal to the Node
-// package's schema steps 7 and 8:
+// package's schema steps 7 to 9:
 // - notices.scope_hash, unique with version: two publishes at once can't take the same version.
 // - consents.seq, unique per person and purpose: records are ordered by it rather than by the
 //   server clock, and two withdrawals at once can't both be saved. Older rows keep null.
+// - data_requests.handled_by: who last started, completed or rejected a request.
 return new class extends Migration
 {
     private function t(string $name): string
@@ -39,10 +40,17 @@ return new class extends Migration
             $table->unsignedInteger('seq')->nullable();
             $table->unique(['principal_type', 'principal_id', 'purpose_key', 'seq'], $this->t('consents').'_seq_unique');
         });
+
+        Schema::table($this->t('data_requests'), function (Blueprint $table) {
+            $table->string('handled_by', 191)->nullable();
+        });
     }
 
     public function down(): void
     {
+        Schema::table($this->t('data_requests'), function (Blueprint $table) {
+            $table->dropColumn('handled_by');
+        });
         Schema::table($this->t('consents'), function (Blueprint $table) {
             $table->dropUnique($this->t('consents').'_seq_unique');
             $table->dropColumn('seq');

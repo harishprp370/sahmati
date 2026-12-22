@@ -20,6 +20,7 @@ use Illuminate\Contracts\Encryption\DecryptException;
  * @property array<string, mixed>|null $progress
  * @property CarbonInterface|null $overdue_notified_at
  * @property CarbonInterface|null $completed_at
+ * @property string|null $handled_by
  */
 class DataRequest extends Model
 {

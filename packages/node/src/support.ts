@@ -29,10 +29,14 @@ export function iso(date: Date): string {
   return date.toISOString();
 }
 
-/** ISO without milliseconds when they are zero, as the spec writes dates. */
+/**
+ * Dates as the spec and the Laravel package write them: ISO 8601 UTC to the second
+ * (`2026-01-02T03:04:05Z`). Milliseconds are kept in the database, for ordering, but never
+ * shown, so a fixed test clock and a production clock give the same format (review 2.26).
+ */
 export function isoOut(value: string | null | undefined): string | null {
   if (!value) return null;
-  return value.endsWith('.000Z') ? value.slice(0, -5) + 'Z' : value;
+  return value.replace(/\.\d+Z$/, 'Z');
 }
 
 export function addHours(date: Date, hours: number): Date {

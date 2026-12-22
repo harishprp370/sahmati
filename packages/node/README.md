@@ -62,7 +62,7 @@ A person is any object with an `id`. The `type` defaults to `'user'`; set it, as
 
 Checks are **closed by default**. If the database can't be reached, `has()` returns `false`. Set `consent.on_failure` to `'cache'` or `'open'` to change this.
 
-**Children (s.9).** Mark a child with `principals.markChild(user)`. Consent must then come from a verified guardian (`principals.addGuardian(...)`, then `grant(child, purpose, { actor: 'guardian', actor_ref: guardian.id })`). Purposes with `child_blocked: true` are never allowed for children.
+**Children (s.9).** Mark a child with `principals.markChild(user)`. Consent must then come from a verified guardian (`principals.addGuardian(child, parent, { kind: 'parent', method: 'digilocker', verified: true })`, then `grant(child, purpose, { actor: 'guardian', actor_ref: guardian.id })`). Purposes with `child_blocked: true` are never allowed for children.
 
 ### Express
 
@@ -94,9 +94,11 @@ Your app verifies who is asking, then tells Sahmati how it did so:
 
 ```ts
 const request = await sahmati.requests.open(user, 'erasure', 'otp'); // due in 30 days; restricts processing now
-await sahmati.requests.complete(request.id);   // erases what isn't held, lists the holds
+await sahmati.requests.complete(request.id, {}, { by: 'staff:42' });   // erases what isn't held, lists the holds
 await sahmati.requests.reject(request.id, 'unverifiable'); // a reason is required
 ```
+
+`start`, `complete` and `reject` take `{ by }`, saved as the request's `handled_by`. An erasure that has started erasing can't be rejected (`ERASURE_STARTED`): complete it.
 
 Sahmati can only export or erase data it knows about, so register where your data lives:
 
@@ -133,8 +135,8 @@ Once `reencrypt()` reports `unreadable: 0`, remove the old key. A response no co
 ## Logs and holds
 
 ```ts
-await sahmati.log(user, 'update', 'account', `orders/${order.id}`); // keeps orders/123 for a year (Rule 8(3))
-await sahmati.holds.add(user, 'legal', 'Income Tax Act s.44AA', '2033-03-31'); // nothing is erased while held
+await sahmati.log(user, 'update', { purpose: 'account', resource: `orders/${order.id}`, actor: 'staff:42' }); // keeps orders/123 for a year (Rule 8(3))
+await sahmati.holds.add(user, 'legal', { law_ref: 'Income Tax Act s.44AA', until: '2033-03-31' }); // nothing is erased while held
 await sahmati.logs.share(user, 'mailer', ['email'], 'marketing'); // shows up in access exports
 ```
 
@@ -156,7 +158,11 @@ const breach = await sahmati.breaches.record({ kind: 'confidentiality', descript
 // report_due_at = aware_at + 72h; breach.report_due_soon 24h before, breach.report_overdue after
 await sahmati.breaches.notify(breach.id, user, 'email', { description, consequences, mitigation, safety_steps });
 await sahmati.breaches.reportDraft(breach.id); // Rule 7(2)(b)(i)–(vi)
+await sahmati.breaches.markReported(breach.id, { cause, remediation });
+await sahmati.breaches.close(breach.id);       // only once reported
 ```
+
+A breach goes `open` → `reported` → `closed`; any other move fails with `BREACH_STATE`.
 
 ## Processors
 
@@ -184,7 +190,7 @@ Webhooks are the same as the Laravel package: a JSON body (`event`, `processor`,
 
 ```ts
 sahmati.on('consent.withdrawn', async (e) => {
-  for (const p of e.processors as string[]) await tellProcessor(p, e.principal);
+  for (const p of e.processors) await tellProcessor(p, e.principal);   // typed per event
 });
 sahmati.on('*', (e) => audit.write(e));
 sahmati.events.onError((err, e) => logger.error({ err, event: e.event }));

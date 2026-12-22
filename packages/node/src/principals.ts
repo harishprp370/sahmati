@@ -104,9 +104,17 @@ export class Principals {
     return this.set(p, { last_activity_at: this.ctx.clock.now(), notified_inactivity_at: null });
   }
 
-  /** Record a parent or lawful guardian (s.9, Rules 10–11). The app verifies; Sahmati records how. */
-  async addGuardian(p: PrincipalLike, guardianOf: PrincipalLike, kind: (typeof GUARDIAN_KINDS)[number], method: (typeof VERIFICATION_METHODS)[number],
-    verified: boolean | Date = false, verificationRef: string | null = null): Promise<Guardian> {
+  /**
+   * Record a parent or lawful guardian (s.9, Rules 10–11). The app verifies; Sahmati records how.
+   * `addGuardian(child, parent, { kind, method, verified, verification_ref })`; the positional
+   * form `addGuardian(child, parent, kind, method, verified, verificationRef)` still works.
+   */
+  async addGuardian(p: PrincipalLike, guardianOf: PrincipalLike, options: GuardianOptions | GuardianOptions['kind'], ...rest: unknown[]): Promise<Guardian> {
+    const o: GuardianOptions = typeof options === 'object' && options !== null
+      ? options
+      : { kind: options, method: rest[0] as GuardianOptions['method'], verified: rest[1] as boolean | Date | undefined, verification_ref: rest[2] as string | null | undefined };
+    const { kind, method } = o;
+    const verified = o.verified ?? false, verificationRef = o.verification_ref ?? null;
     if (!GUARDIAN_KINDS.includes(kind)) throw new TypeError(`Unknown guardian kind '${kind}'.`);
     if (!VERIFICATION_METHODS.includes(method)) throw new TypeError(`Unknown verification method '${method}'.`);
     const g = principalRef(guardianOf);
@@ -127,4 +135,14 @@ export class Principals {
       .where('verified_at', 'is not', null).executeTakeFirst();
     return row ? toGuardian(row) : null;
   }
+}
+
+export interface GuardianOptions {
+  kind: (typeof GUARDIAN_KINDS)[number];
+  /** How the app verified the guardian (Rule 10). */
+  method: (typeof VERIFICATION_METHODS)[number];
+  /** true = verified now; a Date = verified then; false = not yet. */
+  verified?: boolean | Date;
+  /** Reference to the check (token id, document number). */
+  verification_ref?: string | null;
 }

@@ -199,3 +199,69 @@ describe('HTTP router and requests (2.15 – 2.19)', () => {
     expect(await s.requests.forPrincipal(u1, { before: page[1]!.id })).toHaveLength(1);
   });
 });
+
+describe('breaches, requests, API shape (2.21 – 2.26)', () => {
+  it('2.21: breaches go open → reported → closed', async () => {
+    const { s } = await setup();
+    const b = await s.breaches.record({ kind: 'confidentiality', description: 'Public bucket' });
+    await expect(s.breaches.close(b.id)).rejects.toMatchObject({ code: 'BREACH_STATE' });
+    await expect(s.breaches.close('nope')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await s.breaches.markReported(b.id, { cause: 'Misconfigured ACL' });
+    await expect(s.breaches.extend(b.id, new Date('2027-07-01T00:00:00Z'))).rejects.toMatchObject({ code: 'BREACH_STATE' });
+    expect((await s.breaches.close(b.id)).status).toBe('closed');
+    await expect(s.breaches.markReported(b.id)).rejects.toMatchObject({ code: 'BREACH_STATE' });
+    await expect(s.breaches.markInitialNotice(b.id)).rejects.toMatchObject({ code: 'BREACH_STATE' });
+  });
+
+  it('2.22: records who handled a request', async () => {
+    const { s } = await setup();
+    const r = await s.requests.open(u1, 'grievance', 'otp');
+    expect((await s.requests.start(r.id, { by: 'staff:7' })).handled_by).toBe('staff:7');
+    expect((await s.requests.complete(r.id, {}, { by: 'staff:9' })).handled_by).toBe('staff:9');
+    const r2 = await s.requests.open(u1, 'grievance', 'otp');
+    expect((await s.requests.reject(r2.id, 'frivolous', null, { by: 'staff:3' })).handled_by).toBe('staff:3');
+  });
+
+  it('2.23: an erasure that has started cannot be rejected', async () => {
+    const { s, data } = await setup();
+    data.set('1', ['users/1']);
+    s.personalData.register('flaky', { principalType: 'user', export: () => [], erase: () => { throw new Error('down'); } });
+    const r = await s.requests.open(u1, 'erasure', 'otp');
+    await expect(s.requests.complete(r.id)).rejects.toThrow('down');
+    await expect(s.requests.reject(r.id, 'frivolous')).rejects.toMatchObject({ code: 'ERASURE_STARTED' });
+    expect((await s.principals.state(u1))?.restricted_at).toBeTruthy();
+  });
+
+  it('2.24: listeners get typed payloads', async () => {
+    const { s } = await setup();
+    const seen: string[][] = [];
+    s.on('consent.withdrawn', (e) => { seen.push(e.processors); });
+    await s.notices.publish(['marketing']);
+    await s.consents.grant(u1, 'marketing');
+    await s.consents.withdraw(u1, 'marketing');
+    expect(seen).toEqual([[]]);
+  });
+
+  it('2.25: options objects, and the positional forms still work', async () => {
+    const { s, db } = await setup();
+    await s.log(u1, 'read', { purpose: 'account', resource: 'orders/1', fields: ['email'], actor: 'staff:1' });
+    await s.logs.log(u1, 'read', 'account', 'orders/2', null, 'staff:2');
+    const logs = await db.selectFrom('sahmati_processing_logs').select(['resource', 'actor', 'fields']).orderBy('resource').execute();
+    expect(logs).toEqual([{ resource: 'orders/1', actor: 'staff:1', fields: '["email"]' }, { resource: 'orders/2', actor: 'staff:2', fields: null }]);
+    const a = await s.holds.add(u1, 'legal', { law_ref: 'Tax law', scope: ['orders/1'] });
+    const b = await s.holds.add(u1, 'legal', 'Tax law', null, ['orders/1']);
+    expect([a.law_ref, a.scope, b.law_ref, b.scope]).toEqual(['Tax law', ['orders/1'], 'Tax law', ['orders/1']]);
+    const g1 = await s.principals.addGuardian({ id: 'c' }, { id: 'p' }, { kind: 'parent', method: 'digilocker', verified: true });
+    const g2 = await s.principals.addGuardian({ id: 'c' }, { id: 'p' }, 'parent', 'digilocker', true);
+    expect([g1.kind, g2.kind, !!g1.verified_at, !!g2.verified_at]).toEqual(['parent', 'parent', true, true]);
+  });
+
+  it('2.26: dates are shown to the second, whatever the clock', async () => {
+    const s = createSahmati({ db: sqliteDb(), config: config as DeepPartial<SahmatiConfig>, clock: { now: () => new Date('2027-06-01T10:00:00.456Z') } });
+    await s.migrate();
+    const at: string[] = [];
+    s.on('*', (e) => { at.push(e.at); });
+    const r = await s.requests.open(u1, 'grievance', 'otp');
+    expect([r.created_at, r.due_at, at[0]]).toEqual(['2027-06-01T10:00:00Z', expect.stringMatching(/T10:00:00Z$/), '2027-06-01T10:00:00Z']);
+  });
+});

@@ -1,0 +1,77 @@
+{
+  "id": "breach-002",
+  "rules": [
+    "B-5"
+  ],
+  "title": "A breach is closed only after it is reported, and a closed one stays closed",
+  "steps": [
+    {
+      "op": "breach.record",
+      "args": {
+        "kind": "integrity",
+        "description": "Corrupted ledger"
+      },
+      "save": "b",
+      "expect": {
+        "ok": true,
+        "breach": {
+          "status": "open"
+        }
+      }
+    },
+    {
+      "op": "breach.close",
+      "args": {
+        "breach": "$b.id"
+      },
+      "expect": {
+        "ok": false,
+        "error": "BREACH_STATE"
+      }
+    },
+    {
+      "op": "breach.report",
+      "args": {
+        "breach": "$b.id"
+      },
+      "expect": {
+        "ok": true,
+        "breach": {
+          "status": "reported"
+        }
+      }
+    },
+    {
+      "op": "breach.close",
+      "args": {
+        "breach": "$b.id"
+      },
+      "expect": {
+        "ok": true,
+        "breach": {
+          "status": "closed"
+        }
+      }
+    },
+    {
+      "op": "breach.report",
+      "args": {
+        "breach": "$b.id"
+      },
+      "expect": {
+        "ok": false,
+        "error": "BREACH_STATE"
+      }
+    },
+    {
+      "op": "breach.close",
+      "args": {
+        "breach": "01JZZZZZZZZZZZZZZZZZZZZZZZ"
+      },
+      "expect": {
+        "ok": false,
+        "error": "NOT_FOUND"
+      }
+    }
+  ]
+}

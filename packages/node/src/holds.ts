@@ -15,7 +15,11 @@ export class Holds {
    * Add a hold. `scope` lists what is held: resources ("orders/1", "disk:s3/a.pdf") or
    * "purpose:<key>" to keep a purpose running during a restriction. null = everything.
    */
-  async add(p: PrincipalLike, kind: HoldKind, lawRef: string | null = null, until: Date | string | null = null, scope: string[] | null = null, db: Db = this.ctx.db): Promise<Hold> {
+  async add(p: PrincipalLike, kind: HoldKind, options?: HoldOptions | string | null, ...rest: unknown[]): Promise<Hold> {
+    const o: HoldOptions = options !== null && typeof options === 'object'
+      ? options
+      : { law_ref: options ?? null, until: rest[0] as Date | string | null, scope: rest[1] as string[] | null, db: rest[2] as Db | undefined };
+    const lawRef = o.law_ref ?? null, until = o.until ?? null, scope = o.scope ?? null, db = o.db ?? this.ctx.db;
     if (!HOLD_KINDS.includes(kind)) throw new TypeError(`Unknown hold kind '${kind}'.`);
     const row = {
       ...stamps(this.ctx), ...principalColumns(principalRef(p)), kind, law_ref: lawRef,
@@ -100,4 +104,15 @@ export class Holds {
 
 export function covers(h: Hold, resource: string): boolean {
   return h.scope === null || h.scope.includes(resource);
+}
+
+/** `holds.add(p, kind, { law_ref, until, scope })`. */
+export interface HoldOptions {
+  /** The law that requires keeping the data. */
+  law_ref?: string | null;
+  /** When the hold ends; null = until released. */
+  until?: Date | string | null;
+  /** Resources or "purpose:<key>" held; null = everything. */
+  scope?: string[] | null;
+  db?: Db;
 }

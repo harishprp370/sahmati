@@ -22,7 +22,7 @@ class Runner
         'clock.set', 'clock.advance', 'principal.set', 'principal.touch', 'data.add', 'notice.publish',
         'consent.grant', 'consent.deny', 'consent.withdraw', 'consent.has', 'consent.state',
         'guardian.add', 'config.validate',
-        'request.open', 'request.complete', 'request.reject', 'log.process', 'hold.add', 'hold.release', 'jobs.deadlines', 'jobs.retention', 'breach.record',
+        'request.open', 'request.complete', 'request.reject', 'log.process', 'hold.add', 'hold.release', 'jobs.deadlines', 'jobs.retention', 'breach.record', 'breach.report', 'breach.close',
     ];
 
     /** @var list<SahmatiEvent> */
@@ -108,6 +108,8 @@ class Runner
                 'jobs.deadlines' => Sahmati::checkDeadlines(),
                 'jobs.retention' => Sahmati::retention()->run(),
                 'breach.record' => Sahmati::breaches()->record($a)->toArray(),
+                'breach.report' => Sahmati::breaches()->markReported($a['breach'])->toArray(),
+                'breach.close' => Sahmati::breaches()->close($a['breach'])->toArray(),
                 'config.validate' => Sahmati::validateConfig() === []
                     ? null
                     : throw SahmatiException::make(SahmatiException::INVALID_CONFIG, implode(' ', Sahmati::validateConfig())),
@@ -120,7 +122,7 @@ class Runner
         if (str_starts_with($op, 'consent.') && ! in_array($op, ['consent.has', 'consent.state'], true)) {
             $result['record'] = $data;
         }
-        if ($op === 'breach.record') {
+        if (str_starts_with($op, 'breach.')) {
             $result['breach'] = $data;
         }
         if (str_starts_with($op, 'request.')) {

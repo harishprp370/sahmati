@@ -54,7 +54,7 @@ class AdminController extends Controller
     {
         $data = $request->validate(['message' => 'nullable|string|max:2000']);
         try {
-            $done = $requests->complete($id, array_filter(['message' => $data['message'] ?? null]));
+            $done = $requests->complete($id, array_filter(['message' => $data['message'] ?? null]), $this->staff($request));
         } catch (SahmatiException|\InvalidArgumentException $e) {
             return back()->with('sahmati.error', $e->getMessage());
         } catch (\Throwable $e) {
@@ -73,7 +73,7 @@ class AdminController extends Controller
     {
         $data = $request->validate(['reason' => 'required|in:'.implode(',', DataRequest::REJECT_REASONS), 'note' => 'nullable|string|max:2000']);
         try {
-            $requests->reject($id, $data['reason'], $data['note'] ?? null);
+            $requests->reject($id, $data['reason'], $data['note'] ?? null, $this->staff($request));
         } catch (SahmatiException $e) {
             return back()->with('sahmati.error', $e->getMessage());
         }
@@ -151,5 +151,13 @@ class AdminController extends Controller
     public function retryProcessors(ProcessorNotifier $notifier): RedirectResponse
     {
         return back()->with('sahmati.status', $notifier->retryFailed().' notification(s) queued again.');
+    }
+
+    /** Who is acting in the console, saved as the request's `handled_by`. */
+    private function staff(Request $request): ?string
+    {
+        $user = $request->user();
+
+        return $user === null ? null : $user->getMorphClass().':'.$user->getAuthIdentifier();
     }
 }

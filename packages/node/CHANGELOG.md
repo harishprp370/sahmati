@@ -38,6 +38,15 @@ HTTP router (review 2.15 – 2.20):
 - The overview lists the 50 newest requests and the history the 500 newest records (2.19): `requests.forPrincipal(p, { limit, before })`, `consents.history(p, purpose?, db?, limit?)`. `GET /requests/:id` uses the new `requests.findFor(p, id)`.
 - New `requests.max_open` (default 10): `open()` fails with `TOO_MANY_OPEN_REQUESTS` (HTTP 422) past it (2.20). Spec case `request-009`.
 
+Breaches, requests, API shape (review 2.21 – 2.26):
+
+- **Breaking** (2.21, spec B-5): breaches move `open` → `reported` → `closed`. `close()` needs a reported breach (closing an open one used to stop the overdue reminder); `markReported()`, `markInitialNotice()` and `extend()` refuse a closed breach and `extend()` an already reported one, with the new `BREACH_STATE` error; an unknown id fails with `NOT_FOUND` before anything is written. Conformance ops `breach.report`, `breach.close`, case `breach-002`.
+- `requests.start(id, { by })`, `complete(id, response, { by })` and `reject(id, reason, note, { by })` save your staff reference as the new `handled_by` column (2.22). Schema step 9 (`SCHEMA_VERSION` 9).
+- **Breaking** (2.23, spec R-6): rejecting an erasure that has started erasing fails with `ERASURE_STARTED`, instead of lifting the restriction after some data was already gone. Complete it instead.
+- Typed events (2.24): `on('consent.withdrawn', (e) => e.processors)` knows each event's fields (`EventPayloads`, `EventOf`); no cast needed.
+- Options objects (2.25): `log(p, action, { purpose, resource, fields, actor, db })`, `holds.add(p, kind, { law_ref, until, scope, db })`, `principals.addGuardian(p, guardian, { kind, method, verified, verification_ref })`. The positional forms still work.
+- **Breaking** (2.26): dates in records and events are always ISO 8601 UTC to the second (`2027-06-01T10:00:00Z`), as in the Laravel package. They used to keep milliseconds unless they were zero, so a fixed test clock and production gave different formats. The database keeps milliseconds.
+
 ### Node review, 1.3 (processor duties survive a crash)
 
 - New: processor notifications, the same feature as the Laravel package. A processor with `notify: { webhook, secret?, headers?, timeout? }` or `notify: { handler }` (a function passed as `createSahmati({ notifiers })`) gets one `sahmati_processor_notifications` row per withdrawal (`instruction: 'stop_processing'`, s.6(6)) and erasure (`instruction: 'erase'`, s.8(7)(b)). The row is written in the same transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim, and sent after commit.

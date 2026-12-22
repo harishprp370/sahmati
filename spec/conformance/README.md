@@ -48,7 +48,9 @@ Every Sahmati port MUST pass every case in `cases/`. Each port writes a small **
 | `jobs.deadlines` | — | events |
 | `jobs.retention` | — | events |
 | `breach.record` | breach fields | breach |
+| `breach.report` | `breach` (id) | breach (`status` = reported) |
+| `breach.close` | `breach` (id) | breach (`status` = closed) |
 | `config.validate` | — | ok / error |
 
 ## Error codes
-`NO_PUBLISHED_NOTICE`, `NOTICE_INCOMPLETE`, `NOT_CONSENT_BASED`, `CHILD_NEEDS_GUARDIAN`, `CHILD_BLOCKED_PURPOSE`, `REJECT_NEEDS_REASON`, `INVALID_CONFIG`, `NOTIFICATION_INCOMPLETE`, `REQUEST_CLOSED`, `NO_ERASURE_SOURCE`, `TOO_MANY_OPEN_REQUESTS`, `BREACH_STATE`, `ERASURE_STARTED`.
+`NO_PUBLISHED_NOTICE`, `NOTICE_INCOMPLETE`, `NOT_CONSENT_BASED`, `CHILD_NEEDS_GUARDIAN`, `CHILD_BLOCKED_PURPOSE`, `REJECT_NEEDS_REASON`, `INVALID_CONFIG`, `NOTIFICATION_INCOMPLETE`, `REQUEST_CLOSED`, `NO_ERASURE_SOURCE`, `TOO_MANY_OPEN_REQUESTS`, `BREACH_STATE`, `ERASURE_STARTED`, `NOT_FOUND`.
