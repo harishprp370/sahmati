@@ -20,6 +20,10 @@ Run `php artisan sahmati:install` (or `vendor:publish --tag=sahmati-migrations`)
 - New indexes: `consents (principal_type, principal_id, purpose_key, at)` and `data_requests (status, due_at)`.
 - A scale test (`pest --group=slow`, run in CI) checks the retention run and `has()` stay bounded with 100,000 people.
 
+### Development (review, phase 4: tooling)
+- Static analysis with Larastan at level 6 (`composer analyse`) and code style with Pint, laravel preset (`composer format`, `composer format:test`). CI runs both, plus `composer validate --strict`, and a `--prefer-lowest` test run on PHP 8.2 / Laravel 11.
+- Models have `@property` docblocks for every column, so IDEs and static analysis in your app see their types. Controllers, relations and collection-returning methods have return types.
+
 ## [0.1.0] - 2026-12-21
 
 First public release. Implements spec v0.1 (`spec/` in the repository) and passes all 17 conformance cases.

@@ -60,6 +60,50 @@ jobs:
         if: matrix.php == '8.4' && matrix.laravel == '13'
         run: vendor/bin/pest --group=slow
 
+  quality:
+    name: Validate · Pint · PHPStan
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/laravel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_sqlite, sqlite3, intl
+          coverage: none
+      - name: Validate composer.json
+        run: composer validate --strict
+      - run: composer update --prefer-dist --no-interaction --no-progress
+      - name: Code style (Pint)
+        run: vendor/bin/pint --test
+      - name: Static analysis (Larastan)
+        run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress --error-format=github
+
+  lowest:
+    name: Lowest dependencies · PHP 8.2 · Laravel 11
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/laravel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, pdo_sqlite, sqlite3, intl
+          coverage: none
+      # See the test job: every Laravel 11 release has published advisories.
+      - name: Allow Laravel 11 despite advisories
+        run: composer config audit.block-insecure false
+      - name: Install lowest dependencies
+        run: |
+          composer require "laravel/framework:^11.0" "orchestra/testbench:^9.0" --no-update --no-interaction
+          composer update --prefer-lowest --prefer-dist --no-interaction --no-progress
+      - name: Run tests
+        run: vendor/bin/pest
+
   databases:
     name: ${{ matrix.db }} · PHP 8.4 · Laravel 13
     runs-on: ubuntu-latest
