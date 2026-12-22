@@ -1,0 +1,21 @@
+{
+  "id": "config-001",
+  "rules": [
+    "Rule 8"
+  ],
+  "title": "rules_commencement must be a real YYYY-MM-DD date",
+  "config": {
+    "retention": {
+      "rules_commencement": "2027-02-30"
+    }
+  },
+  "steps": [
+    {
+      "op": "config.validate",
+      "expect": {
+        "ok": false,
+        "error": "INVALID_CONFIG"
+      }
+    }
+  ]
+}

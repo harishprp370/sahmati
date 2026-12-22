@@ -11,6 +11,9 @@ Run `php artisan sahmati:install` (or `vendor:publish --tag=sahmati-migrations`)
 - The tables migration failed on MySQL: two default index names (`erasures`, `processor_notifications`) were over MySQL's 64-character limit. Principal and erasure indexes now have explicit short names. On SQLite or Postgres, an existing 0.1.0 install keeps its old index names and works as before.
 - Tests now run on MySQL 8.4 and Postgres 17 in CI, as well as SQLite.
 
+### Added
+- `sahmati:validate` also checks that `retention.rules_commencement` is a real `YYYY-MM-DD` date, `table_prefix` has only letters, digits and `_`, `retention.inactivity.period_days` is at least 1 and a purpose's `retention_days` is 0 or more (spec cases `config-001` to `config-003`, shared with the Node package).
+
 ### Changed (review, phase 3: scale)
 - Rule 8(3) log holds are one row per resource (`holds.resource`, `holds.resource_hash`, unique per person), so each resource is kept only as long as its own logs need, and concurrent logs no longer lose updates.
 - The retention job filters inactive people by cut-off date in SQL and streams every scan in chunks (`lazyById`), instead of loading whole tables. Withdrawals already reported or granted again are skipped in SQL, so they aren't rescanned every day.

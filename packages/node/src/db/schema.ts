@@ -1,7 +1,6 @@
-import type { Generated } from 'kysely';
 
 // Timestamps are ISO 8601 UTC strings; JSON is stored as text; booleans as 0/1.
-// That keeps behaviour identical on Postgres, MySQL, SQLite and SQL Server.
+// That keeps behaviour identical on Postgres, MySQL and SQLite.
 
 interface Base {
   id: string;
@@ -97,6 +96,3 @@ export interface SahmatiDatabase {
   markers: MarkerTable;
   erasures: ErasureTable;
 }
-
-// Unused import guard for Generated (kept for future auto columns).
-export type _Generated = Generated<number>;

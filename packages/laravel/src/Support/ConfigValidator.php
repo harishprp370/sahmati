@@ -39,6 +39,10 @@ class ConfigValidator
             if (empty($purpose['data_items'] ?? [])) {
                 $errors[] = "purposes.{$key}.data_items needs at least one item (P-2, Rule 3(b)(i)).";
             }
+            $retention = $purpose['retention_days'] ?? null;
+            if ($retention !== null && (! is_int($retention) || $retention < 0)) {
+                $errors[] = "purposes.{$key}.retention_days must be a whole number of days, 0 or more.";
+            }
 
             $basis = $purpose['basis'] ?? null;
             $use = $purpose['legitimate_use'] ?? null;
@@ -71,6 +75,18 @@ class ConfigValidator
             $errors[] = 'retention.inactivity.notice_hours must be at least 48 (Rule 8(2)).';
         }
 
+        if (! $this->isDate($config['retention']['rules_commencement'] ?? '2027-05-13')) {
+            $errors[] = 'retention.rules_commencement must be a date like 2027-05-13.';
+        }
+        $period = $config['retention']['inactivity']['period_days'] ?? 1095;
+        if (! is_int($period) || $period < 1) {
+            $errors[] = 'retention.inactivity.period_days must be a whole number of days, at least 1.';
+        }
+        $prefix = $config['table_prefix'] ?? 'sahmati_';
+        if (! is_string($prefix) || ! preg_match('/^[A-Za-z0-9_]*$/', $prefix)) {
+            $errors[] = 'table_prefix may only contain letters, digits and underscores.';
+        }
+
         $hours = $config['breach']['report_hours'] ?? 72;
         if ($hours < 1 || $hours > 72) {
             $errors[] = 'breach.report_hours must be between 1 and 72 (Rule 7(2)(b)).';
@@ -89,5 +105,15 @@ class ConfigValidator
         }
 
         return $errors;
+    }
+
+    /** A real calendar date in YYYY-MM-DD form. */
+    private function isDate(mixed $value): bool
+    {
+        if (! is_string($value) || ! preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m)) {
+            return false;
+        }
+
+        return checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
     }
 }

@@ -20,6 +20,32 @@ composer test
 
 Tests run on in-memory SQLite. CI runs PHP 8.2–8.4 with Laravel 11, 12 and 13.
 
+## Node package
+
+```bash
+cd packages/node
+npm ci
+npm run typecheck
+npm test
+npm run build
+npm run lint:package   # publint and are-the-types-wrong on the packed tarball
+```
+
+Tests run on in-memory SQLite (`node:sqlite`). To run them on a real server, set `SAHMATI_TEST_DB=postgres` or `mysql` and `SAHMATI_TEST_DB_URL` (see `tests/sqlite.ts`). CI runs Node 22, 24 and 26, PostgreSQL 17, MySQL 8.4, and the lowest supported peers (Kysely 0.27, Express 4.18).
+
+## Widgets package
+
+```bash
+cd packages/node && npm ci      # the widget tests start the Node router
+cd ../widgets
+npm ci
+npm run typecheck
+npm test
+npm run lint:package
+```
+
+Releases are described in [RELEASING.md](RELEASING.md).
+
 ## Pull requests
 
 - One change per PR, with tests.

@@ -31,6 +31,20 @@ it('rejects a legitimate-use purpose without a reason (P-1)', function () {
     expect(Sahmati::validateConfig())->not->toBe([]);
 });
 
+it('rejects a malformed rules_commencement, a bad table_prefix and negative day counts', function () {
+    config()->set('sahmati.retention.rules_commencement', '13/05/2027');
+    config()->set('sahmati.table_prefix', 'sahmati-');
+    config()->set('sahmati.retention.inactivity.period_days', -5);
+    config()->set('sahmati.purposes.marketing.retention_days', -1);
+
+    expect(Sahmati::validateConfig())->toContain(
+        'retention.rules_commencement must be a date like 2027-05-13.',
+        'table_prefix may only contain letters, digits and underscores.',
+        'retention.inactivity.period_days must be a whole number of days, at least 1.',
+        'purposes.marketing.retention_days must be a whole number of days, 0 or more.',
+    );
+});
+
 it('validates from the command line', function () {
     $this->artisan('sahmati:validate')->assertSuccessful();
 });

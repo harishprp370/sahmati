@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { sql } from 'kysely';
 import { createSahmati, SahmatiError } from '../src/index.js';
 import { requireConsent } from '../src/express.js';
 import { sqliteDb } from './sqlite.js';
@@ -125,5 +126,45 @@ describe('core', () => {
     await s.consents.grant({ id: 9 }, 'marketing');
     expect(await run({ id: 9 })).toBe(200);
     expect(await run(undefined)).toBe(403);
+  });
+});
+
+describe('config validation', () => {
+  const bad = (over: object) => () => createSahmati({ db: sqliteDb(), config: { ...config, ...over } });
+  it('rejects a malformed rules_commencement', () => {
+    expect(bad({ retention: { rules_commencement: '13/05/2027' } })).toThrow(/rules_commencement/);
+    expect(bad({ retention: { rules_commencement: '2027-02-30' } })).toThrow(/rules_commencement/);
+  });
+  it('rejects table_prefix characters other than letters, digits and _', () => {
+    expect(bad({ table_prefix: 'sahmati-' })).toThrow(/table_prefix/);
+    expect(bad({ table_prefix: 'x; drop table users; --' })).toThrow(/table_prefix/);
+    expect(() => createSahmati({ db: sqliteDb(), config: { ...config, table_prefix: 'App_2_' } })).not.toThrow();
+  });
+  it('rejects negative retention_days and period_days', () => {
+    expect(bad({ purposes: { ...config.purposes, marketing: { ...config.purposes.marketing, retention_days: -1 } } })).toThrow(/retention_days/);
+    expect(bad({ retention: { inactivity: { period_days: -5 } } })).toThrow(/period_days/);
+  });
+});
+
+describe('column sizes (exercised on MySQL and Postgres in CI)', () => {
+  it('stores an access export larger than 64 KB and a 64-character identity method', async () => {
+    const { s } = await setup();
+    const big = 'x'.repeat(200_000);
+    s.personalData.register('notes', { export: () => ({ body: big }) });
+    const method = 'm'.repeat(64);
+    const access = await s.requests.open({ id: 9 }, 'access', method);
+    await s.requests.complete(access.id);
+    const found = await s.requests.find(access.id);
+    expect(found.identity_method).toBe(method);
+    expect(found.response?.export.personal_data.notes.body).toHaveLength(200_000);
+  });
+
+  it.runIf(process.env.SAHMATI_TEST_DB === 'mysql')('migrate() widens 0.1.0 text columns to longtext on MySQL', async () => {
+    const { s, db } = await setup();
+    await sql`alter table sahmati_data_requests modify response text, modify progress text`.execute(db);
+    await s.migrate();
+    const { rows } = await sql<{ name: string; type: string }>`select column_name as name, data_type as type from information_schema.columns
+      where table_schema = database() and table_name = 'sahmati_data_requests' and column_name in ('response', 'progress')`.execute(db);
+    expect(rows.map((r) => r.type).sort()).toEqual(['longtext', 'longtext']);
   });
 });

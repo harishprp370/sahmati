@@ -1,0 +1,23 @@
+{
+  "id": "config-002",
+  "rules": [
+    "Rule 8"
+  ],
+  "title": "negative purpose retention_days is invalid",
+  "config": {
+    "purposes": {
+      "marketing": {
+        "retention_days": -1
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "config.validate",
+      "expect": {
+        "ok": false,
+        "error": "INVALID_CONFIG"
+      }
+    }
+  ]
+}

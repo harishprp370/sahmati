@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Packaging: `prepack` builds `dist/` before `npm pack`/`npm publish`. CommonJS users get CommonJS types (`.d.cts`, split `exports` conditions), checked with publint and are-the-types-wrong in CI. Tag `widgets-v*` publishes to npm with provenance.
+
 ## 0.1.0 (unreleased)
 
 First release, for the HTTP API in spec/http.md (Laravel `Route::sahmatiApi()`, Node `sahmatiRouter()`).

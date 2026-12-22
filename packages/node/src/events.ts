@@ -75,16 +75,3 @@ export class Events {
     }
   }
 }
-
-/** Collects events during a unit of work and emits them only after it succeeds. */
-export class EventBuffer {
-  private pending: SahmatiEvent[] = [];
-  add(event: SahmatiEvent): void {
-    this.pending.push(event);
-  }
-  flush(events: Events): void {
-    const list = this.pending;
-    this.pending = [];
-    list.forEach((e) => events.emit(e));
-  }
-}

@@ -1,0 +1,23 @@
+{
+  "id": "config-003",
+  "rules": [
+    "Rule 8"
+  ],
+  "title": "inactivity period_days below 1 is invalid",
+  "config": {
+    "retention": {
+      "inactivity": {
+        "period_days": -5
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "config.validate",
+      "expect": {
+        "ok": false,
+        "error": "INVALID_CONFIG"
+      }
+    }
+  ]
+}

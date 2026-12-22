@@ -20,7 +20,7 @@ Declared in config, synced to the table on install/deploy (`sahmati:sync` / `sah
 | `legitimate_use` | enum, required if basis = legitimate_use | `voluntary` (s.7(a)), `state_benefit` (b), `state_function` (c), `legal_obligation` (d), `court_order` (e), `medical_emergency` (f), `public_health` (g), `disaster` (h), `employment` (i) |
 | `data_items` | string[] (min 1) | Itemised personal data used (Rule 3(b)(i), s.6(1)) |
 | `description` | string | Goods/services/uses enabled (Rule 3(b)(ii)) |
-| `retention_days` | int \| null | After the purpose ends; null = until withdrawn/erased |
+| `retention_days` | int ≥ 0 \| null | After the purpose ends; null = until withdrawn/erased |
 | `child_blocked` | bool | Tracking, behavioural monitoring or targeted ads (s.9(3)) |
 | `child_exemption` | string \| null | Fourth Schedule reference when allowed for children |
 | `active` | bool | |

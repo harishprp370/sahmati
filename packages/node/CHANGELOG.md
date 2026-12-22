@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Node review, 1.10 and packaging
+
+- Supported databases are PostgreSQL, MySQL and SQLite; SQL Server is no longer claimed (its DDL and `limit` are not valid T-SQL).
+- MySQL: `data_requests.response` and `progress` (access exports, erasure progress) are `longtext`, as MySQL `text` stops at 64 KB. `migrate()` widens them on existing MySQL installs. A test stores a 200 KB export and a 64-character identity method on every database in CI.
+- Config validation: `retention.rules_commencement` must be a real `YYYY-MM-DD` date, `table_prefix` only letters, digits and `_`, `retention.inactivity.period_days` at least 1, and a purpose's `retention_days` 0 or more. Spec conformance cases `config-001` to `config-003`.
+- Settings that are accepted but not used yet are marked so in the types and README: `consent.record_retention_years`, `children.age_threshold`, `retention.inactivity.class`, and processor `data_items`, `contract_has_security_clause`, `active`.
+- README: "each event fires once" now says what holds: no event is emitted twice, but events are in memory and a crash after the write can lose one.
+- Packaging: `prepack` builds `dist/`, so `npm publish` from a clean checkout ships code. CommonJS users get CommonJS types (`.d.cts`, split `exports` conditions), checked with publint and are-the-types-wrong on the packed tarball in CI (`npm run lint:package`). CI uses `npm ci` and adds a job on the lowest peers, Kysely 0.27 and Express 4.18. Tag `node-v*` publishes to npm with provenance.
+- Removed unused code: `unitOfWork`, `EventBuffer`, `_Generated`.
+
 - Rule 8(3) log holds are one row per resource (`resource`, `resource_hash`, unique per person); `migrate()` adds the columns and splits older holds.
 - The retention job pages every scan by id (500 rows), filters inactive people by cut-off date in SQL, and skips already-reported withdrawals in SQL.
 - Fixed: the table-prefix plugin also prefixed query aliases (`consents as c`), which broke the purpose-retention query. It now prefixes only Sahmati's own tables.
@@ -31,7 +41,7 @@ First release. Implements spec 0.1.0 and passes all 17 conformance cases.
 - Breach register with 72-hour deadline, reminders, Rule 7 notice checks and a Board report draft.
 - Express middleware: `requireConsent`, `trackActivity`.
 - `sahmatiRouter()`: the JSON API from spec/http.md (overview, consents, history, requests, notice, banner with a visitor cookie), used by `@sahmati/widgets`.
-- Works with any Kysely dialect (Postgres, MySQL, SQLite, SQL Server). Node 22+.
+- Works with PostgreSQL, MySQL and SQLite through Kysely. Node 22+.
 
 ### Fixed before release (review, phases 1–2)
 

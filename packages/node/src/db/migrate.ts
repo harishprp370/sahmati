@@ -36,6 +36,8 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     }
   };
   const text = 'text';
+  // MySQL `text` stops at 64 KB; access exports and erasure progress can be larger.
+  const large = mysql ? sql`longtext` : 'text';
 
   await base(table('purposes'))
     .addColumn('key', 'varchar(191)', (c) => c.notNull().unique())
@@ -116,11 +118,12 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('due_at', TS, (c) => c.notNull())
     .addColumn('rejected_reason', 'varchar(32)')
     .addColumn('rejected_note', text)
-    .addColumn('response', text)
-    .addColumn('progress', text)
+    .addColumn('response', large)
+    .addColumn('progress', large)
     .addColumn('overdue_notified_at', TS)
     .addColumn('completed_at', TS)
     .execute();
+  if (mysql) await widenToLongtext(any, prefix, 'data_requests', ['response', 'progress']);
   await index('data_requests_ref', 'data_requests', ['principal_type', 'principal_id']);
   await index('data_requests_due', 'data_requests', ['status', 'due_at']);
 
@@ -213,8 +216,15 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('key', 'varchar(191)', (c) => c.notNull().unique())
     .addColumn('at', TS, (c) => c.notNull())
     .execute();
+}
 
-  void sql; // reserved for dialect-specific tweaks
+/** MySQL installs from 0.1.0 have `text` (64 KB) columns: widen them to `longtext`. */
+async function widenToLongtext(db: Kysely<any>, prefix: string, tableName: string, columns: string[]): Promise<void> {
+  const { rows } = await sql<{ name: string }>`select column_name as name from information_schema.columns
+    where table_schema = database() and table_name = ${prefix + tableName} and data_type = 'text'`.execute(db);
+  for (const { name } of rows) {
+    if (columns.includes(name)) await db.schema.alterTable(tableName).modifyColumn(name, sql`longtext`).execute();
+  }
 }
 
 /**

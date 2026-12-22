@@ -3,9 +3,9 @@ name: Node package tests
 on:
   push:
     branches: [main]
-    paths: ['packages/node/**', 'spec/**', '.github/workflows/node-tests.yml']
+    paths: ['packages/node/**', 'spec/**', 'scripts/**', '.github/workflows/node-tests.yml']
   pull_request:
-    paths: ['packages/node/**', 'spec/**', '.github/workflows/node-tests.yml']
+    paths: ['packages/node/**', 'spec/**', 'scripts/**', '.github/workflows/node-tests.yml']
 
 permissions:
   contents: read
@@ -26,10 +26,28 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Check the packed tarball (publint, are-the-types-wrong)
+        run: npm run lint:package
+
+  lowest:
+    name: Lowest peers (Kysely 0.27, Express 4.18) · Node 22
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/node
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund kysely@~0.27.0 express@~4.18.0
+      - run: node -p "'kysely ' + require('./node_modules/kysely/package.json').version + ', express ' + require('express/package.json').version"
+      - run: npm test
 
   databases:
     name: ${{ matrix.db }} Â· Node 24
@@ -60,5 +78,5 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm test

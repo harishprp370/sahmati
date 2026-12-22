@@ -1,5 +1,7 @@
 # Releasing
 
+Each package is released on its own, from a tag: `laravel-v*`, `node-v*` or `widgets-v*`.
+
 ## sahmati/laravel
 
 Packagist reads `composer.json` from a repository root, so `packages/laravel` is mirrored to its own read-only repo by `.github/workflows/split-laravel.yml`.
@@ -34,3 +36,33 @@ Packagist reads `composer.json` from a repository root, so `packages/laravel` is
 - [ ] README examples run as written.
 - [ ] `composer validate --strict` passes in `packages/laravel`.
 - [ ] Demo app works from a fresh clone (`examples/laravel-demo/README.md`).
+
+## @sahmati/node and @sahmati/widgets (npm)
+
+`.github/workflows/publish-npm.yml` publishes from tags with npm provenance. `dist/` is not committed; `npm pack` and `npm publish` build it first (`prepack`).
+
+### One-time setup
+
+1. Create the `sahmati` organisation (scope) on npmjs.com, or check you own it.
+2. Create an npm **granular access token** with read and write on the `@sahmati` scope (or an automation token), and add it in this repo → Settings → Secrets and variables → Actions as secret `NPM_TOKEN`. Without it the publish job logs a notice and skips.
+
+### Each release
+
+1. CI is green on `main` (Node and Widgets tests, including the database jobs, the lowest-peers job and the packed-tarball check).
+2. Set `version` in `packages/node/package.json` (or `packages/widgets/package.json`), run `npm install` there to update the lock file, move the `Unreleased` section of its `CHANGELOG.md` to the version and date, and commit.
+3. Check the package locally: `npm run lint:package` (publint and are-the-types-wrong on the packed tarball).
+4. Tag and push; the tag's version must match `package.json`:
+   ```bash
+   git tag node-v0.1.0        # or widgets-v0.1.0
+   git push origin node-v0.1.0
+   ```
+5. Check: `npm view @sahmati/node version`, then install it in a fresh app (ESM and `require()`).
+6. Create a GitHub release from the tag, pasting the changelog section.
+
+Release `@sahmati/node` before a `@sahmati/widgets` release that needs a new endpoint.
+
+### Before the first release, check
+
+- [ ] The names `@sahmati/node` and `@sahmati/widgets` are free (or the scope is yours).
+- [ ] `npm pack --dry-run` lists only `dist`, `README.md`, `CHANGELOG.md`, `LICENSE` and `package.json`.
+- [ ] README examples run as written.

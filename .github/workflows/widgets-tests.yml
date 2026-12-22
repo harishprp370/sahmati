@@ -3,9 +3,9 @@ name: Widgets tests
 on:
   push:
     branches: [main]
-    paths: ['packages/widgets/**', 'packages/node/**', 'spec/**', '.github/workflows/widgets-tests.yml']
+    paths: ['packages/widgets/**', 'packages/node/**', 'spec/**', 'scripts/**', '.github/workflows/widgets-tests.yml']
   pull_request:
-    paths: ['packages/widgets/**', 'packages/node/**', 'spec/**', '.github/workflows/widgets-tests.yml']
+    paths: ['packages/widgets/**', 'packages/node/**', 'spec/**', 'scripts/**', '.github/workflows/widgets-tests.yml']
 
 permissions:
   contents: read
@@ -26,9 +26,11 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
         working-directory: packages/node
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Check the packed tarball (publint, are-the-types-wrong)
+        run: npm run lint:package

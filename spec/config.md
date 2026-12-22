@@ -11,15 +11,16 @@
 | `processors` | map key → processor | `{}` | |
 | `consent.on_failure` | `closed` \| `cache` \| `open` | `closed` | G-3 |
 | `consent.cache_ttl_seconds` | int | 60 | |
-| `consent.record_retention_years` | int | 7 | D-026 |
-| `children.age_threshold` | int | 18 | s.2(f), s.9(5) |
+| `consent.record_retention_years` | int | 7 | D-026. Not used yet in 0.x |
+| `children.age_threshold` | int | 18 | s.2(f), s.9(5). Not used yet in 0.x |
 | `requests.response_days` | int 1–90 | 30 | R-1 |
 | `retention.log_hold_days` | int ≥ 365 | 365 | Rule 8(3) |
 | `retention.inactivity.enabled` | bool | false | Rule 8 |
-| `retention.inactivity.class` | `ecommerce` \| `gaming` \| `social_media` \| null | null | Third Schedule |
-| `retention.inactivity.period_days` | int | 1095 | 3 years |
+| `retention.inactivity.class` | `ecommerce` \| `gaming` \| `social_media` \| null | null | Third Schedule. Not used yet in 0.x |
+| `retention.inactivity.period_days` | int ≥ 1 | 1095 | 3 years |
 | `retention.inactivity.notice_hours` | int ≥ 48 | 48 | |
-| `retention.rules_commencement` | date | `2027-05-13` | Period start floor |
+| `retention.rules_commencement` | date `YYYY-MM-DD` | `2027-05-13` | Period start floor; must be a real date |
 | `breach.report_hours` | int | 72 | |
 | `erasure.mode` | `anonymise` \| `delete` | `anonymise` | D-025 |
+| `table_prefix` | string of letters, digits and `_` | `sahmati_` | Prefix for Sahmati's tables |
 | `tenancy.enabled` | bool | false | D-036. Reserved: not implemented in 0.x; every query must be scoped by tenant before this can be turned on. |

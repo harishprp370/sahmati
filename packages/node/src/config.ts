@@ -19,9 +19,13 @@ export interface PurposeConfig {
 
 export interface ProcessorConfig {
   name: string;
+  /** Purposes this processor works on: it is listed on `consent.withdrawn` for them. */
   purposes?: string[];
+  /** Not used yet: recorded for your own records. */
   data_items?: string[];
+  /** Not used yet: recorded for your own records. */
   contract_has_security_clause?: boolean;
+  /** Not used yet: an inactive processor is still listed on `consent.withdrawn`. */
   active?: boolean;
 }
 
@@ -33,13 +37,25 @@ export interface SahmatiConfig {
   locale: string;
   purposes: Record<string, PurposeConfig>;
   processors: Record<string, ProcessorConfig>;
-  consent: { on_failure: 'closed' | 'cache' | 'open'; cache_ttl_seconds: number; record_retention_years: number };
+  consent: {
+    on_failure: 'closed' | 'cache' | 'open';
+    cache_ttl_seconds: number;
+    /** Not used yet: consent records are kept until you prune them. */
+    record_retention_years: number;
+  };
+  /** Not used yet: mark children with `principals.markChild()`. */
   children: { age_threshold: number };
   requests: { response_days: number };
   retention: {
     log_hold_days: number;
     rules_commencement: string;
-    inactivity: { enabled: boolean; class: 'ecommerce' | 'gaming' | 'social_media' | null; period_days: number; notice_hours: number };
+    inactivity: {
+      enabled: boolean;
+      /** Not used yet (recorded for the future): Third Schedule class. */
+      class: 'ecommerce' | 'gaming' | 'social_media' | null;
+      period_days: number;
+      notice_hours: number;
+    };
   };
   breach: { report_hours: number };
   erasure: { mode: 'anonymise' | 'delete' };
@@ -104,6 +120,12 @@ export function validateConfig(config: SahmatiConfig): string[] {
   if (config.retention.inactivity.notice_hours < 48) errors.push('retention.inactivity.notice_hours must be at least 48 (Rule 8(2)).');
   if (config.breach.report_hours < 1 || config.breach.report_hours > 72) errors.push('breach.report_hours must be between 1 and 72 (Rule 7(2)(b)).');
   if (!['closed', 'cache', 'open'].includes(config.consent.on_failure)) errors.push('consent.on_failure must be closed, cache or open.');
+  if (!isDate(config.retention.rules_commencement)) errors.push('retention.rules_commencement must be a date like 2027-05-13.');
+  const period = config.retention.inactivity.period_days;
+  if (!Number.isInteger(period) || period < 1) errors.push('retention.inactivity.period_days must be a whole number of days, at least 1.');
+  if (typeof config.table_prefix !== 'string' || !/^[A-Za-z0-9_]*$/.test(config.table_prefix)) {
+    errors.push('table_prefix may only contain letters, digits and underscores.');
+  }
 
   for (const [key, p] of Object.entries(config.purposes)) {
     if (!p.name) errors.push(`purposes.${key}.name is required.`);
@@ -113,6 +135,9 @@ export function validateConfig(config: SahmatiConfig): string[] {
     }
     if (p.basis !== 'consent' && p.basis !== 'legitimate_use') errors.push(`purposes.${key}.basis must be consent or legitimate_use.`);
     if (!Array.isArray(p.data_items) || p.data_items.length === 0) errors.push(`purposes.${key}.data_items needs at least one item (P-2).`);
+    if (p.retention_days != null && (!Number.isInteger(p.retention_days) || p.retention_days < 0)) {
+      errors.push(`purposes.${key}.retention_days must be a whole number of days, 0 or more.`);
+    }
   }
   for (const [key, p] of Object.entries(config.processors)) {
     for (const purpose of p.purposes ?? []) {
@@ -120,6 +145,13 @@ export function validateConfig(config: SahmatiConfig): string[] {
     }
   }
   return errors;
+}
+
+/** A real calendar date in YYYY-MM-DD form. */
+function isDate(value: unknown): boolean {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 
 export function assertValidConfig(config: SahmatiConfig): void {

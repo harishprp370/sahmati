@@ -20,7 +20,7 @@ import { type Clock, type PrincipalLike, systemClock } from './support.js';
 
 export interface SahmatiOptions {
   /**
-   * Your Kysely instance (Postgres, MySQL, SQLite, SQL Server). Sahmati uses its connection but not
+   * Your Kysely instance (Postgres, MySQL or SQLite). Sahmati uses its connection but not
    * its plugins (CamelCasePlugin and the like), and adds its own table prefix.
    */
   db: Kysely<any>;

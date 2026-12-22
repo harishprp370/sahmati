@@ -12,7 +12,7 @@ Sahmati (सहमति) means *consent*. This package implements the language-
 npm install @sahmati/node kysely
 ```
 
-You need Node 22 or newer and a [Kysely](https://kysely.dev) instance for your database (Postgres, MySQL, SQLite or SQL Server). Sahmati keeps its tables under the `sahmati_` prefix and leaves your own tables alone.
+You need Node 22 or newer and a [Kysely](https://kysely.dev) instance for your database (PostgreSQL, MySQL 8 or SQLite; tested on PostgreSQL 17, MySQL 8.4 and SQLite in CI). SQL Server is not supported. Sahmati keeps its tables under the `sahmati_` prefix and leaves your own tables alone.
 
 ## Set up
 
@@ -129,7 +129,7 @@ await sahmati.checkDeadlines(); // every 15 minutes: overdue requests, breach re
 await sahmati.retention.run();  // daily: erasure after holds end, retention.due, inactivity
 ```
 
-Both are safe to run on several servers at once: each event fires once.
+Both are safe to run on several servers at once: no event is emitted twice. Events are emitted in memory after the write, so a crash in between can lose one; a durable outbox is planned.
 
 ## Breaches
 
@@ -159,6 +159,8 @@ Every error is a `SahmatiError` with a `code`, such as `NO_PUBLISHED_NOTICE`, `C
 ## Known limitations
 
 See [CHANGELOG.md](CHANGELOG.md#known-limitations).
+
+These settings are accepted and validated but not used yet: `consent.record_retention_years` (consent records are kept until you prune them), `children.age_threshold` (mark children with `principals.markChild()`), `retention.inactivity.class`, and the processor fields `data_items`, `contract_has_security_clause` and `active`.
 
 ## License
 
