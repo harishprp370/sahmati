@@ -7,6 +7,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model as Eloquent;
+use Illuminate\Support\Facades\DB;
 use Sahmati\Laravel\Events\ConsentDenied;
 use Sahmati\Laravel\Events\ConsentGranted;
 use Sahmati\Laravel\Events\ConsentWithdrawn;
@@ -15,6 +16,7 @@ use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Models\Consent;
 use Sahmati\Laravel\Notices\NoticeManager;
 use Sahmati\Laravel\Principals\PrincipalManager;
+use Sahmati\Laravel\Processors\ProcessorNotifier;
 use Sahmati\Laravel\Purposes\PurposeRegistry;
 use Sahmati\Laravel\Support\PrincipalRef;
 use Throwable;
@@ -99,8 +101,18 @@ class ConsentLedger
             return null;
         }
 
-        $record = $this->append($ref, $purpose, Consent::WITHDRAW, $options + ['notice_id' => $latest->notice_id]);
-        $this->events->dispatch(new ConsentWithdrawn($ref, $record, $this->purposes->processorsFor($purpose)));
+        // The withdrawal and its processor notifications are saved together (PN-4), so a crash
+        // after commit cannot lose the s.6(6) instruction. Identifiers are captured first.
+        $processors = $this->purposes->processorsFor($purpose);
+        $notifier = app(ProcessorNotifier::class);
+        $notifier->capture($ref);
+        $record = DB::transaction(function () use ($ref, $purpose, $options, $latest, $processors, $notifier) {
+            $record = $this->append($ref, $purpose, Consent::WITHDRAW, $options + ['notice_id' => $latest->notice_id]);
+            $notifier->queue($ref, $processors, 'consent.withdrawn', ['purpose' => $purpose, 'instruction' => 'stop_processing']);
+
+            return $record;
+        });
+        $this->events->dispatch(new ConsentWithdrawn($ref, $record, $processors));
 
         return $record;
     }

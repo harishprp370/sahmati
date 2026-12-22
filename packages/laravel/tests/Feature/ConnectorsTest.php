@@ -3,6 +3,8 @@
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -15,6 +17,7 @@ use Sahmati\Laravel\Models\Erasure;
 use Sahmati\Laravel\Models\ProcessorNotification;
 use Sahmati\Laravel\Processors\Notifier;
 use Sahmati\Laravel\Processors\ProcessorNotifier;
+use Sahmati\Laravel\Processors\SendProcessorNotification;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 class ConnUser extends Model
@@ -181,4 +184,37 @@ it('skips processors without a notify setting', function () {
     Sahmati::consent($this->user, 'marketing')->grant();
     Sahmati::consent($this->user, 'marketing')->withdraw();
     expect(ProcessorNotification::query()->count())->toBe(0);
+});
+
+it('saves the notification with the withdrawal; a crash before it is queued is sent by --stuck (PN-4)', function () {
+    config()->set('sahmati.processors.mailer.notify', ['class' => FakeNotifier::class]);
+    Sahmati::consent($this->user, 'marketing')->grant();
+
+    // The process stops after commit, before the send job reaches the queue.
+    Bus::fake([SendProcessorNotification::class]);
+    Sahmati::consent($this->user, 'marketing')->withdraw();
+    $n = ProcessorNotification::query()->sole();
+    expect($n->status)->toBe('pending')->and($n->attempts)->toBe(0);
+
+    $this->artisan('sahmati:processors --stuck')->expectsOutputToContain('0 notification(s)')->assertSuccessful();
+    $this->travel(16)->minutes();
+    $this->artisan('sahmati:processors --stuck')->expectsOutputToContain('1 notification(s)')->assertSuccessful();
+    Bus::assertDispatched(SendProcessorNotification::class, fn ($job) => $job->notificationId === $n->id);
+
+    (new SendProcessorNotification($n->id))->handle();   // the worker runs it
+    expect($n->fresh()->status)->toBe('delivered')
+        ->and(FakeNotifier::$seen[0])->toMatchArray(['event' => 'consent.withdrawn', 'instruction' => 'stop_processing']);
+});
+
+it('writes no notification when the withdrawal rolls back (PN-4)', function () {
+    config()->set('sahmati.processors.mailer.notify', ['class' => FakeNotifier::class]);
+    Sahmati::consent($this->user, 'marketing')->grant();
+    try {
+        DB::transaction(function () {
+            Sahmati::consent($this->user, 'marketing')->withdraw();
+            throw new RuntimeException('app failed later in the same transaction');
+        });
+    } catch (RuntimeException) {
+    }
+    expect(ProcessorNotification::query()->count())->toBe(0)->and(FakeNotifier::$seen)->toBe([]);
 });

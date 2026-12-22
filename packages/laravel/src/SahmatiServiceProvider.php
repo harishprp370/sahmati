@@ -3,7 +3,6 @@
 namespace Sahmati\Laravel;
 
 use Illuminate\Contracts\Auth\Access\Gate;
-use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
@@ -16,8 +15,6 @@ use Sahmati\Laravel\Commands\SyncPurposesCommand;
 use Sahmati\Laravel\Commands\ValidateConfigCommand;
 use Sahmati\Laravel\Consent\ConsentLedger;
 use Sahmati\Laravel\Consent\ConsentMemo;
-use Sahmati\Laravel\Events\ConsentWithdrawn;
-use Sahmati\Laravel\Events\PrincipalErased;
 use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Http\Middleware\RequireConsent;
 use Sahmati\Laravel\Logs\ProcessingLogger;
@@ -77,11 +74,6 @@ class SahmatiServiceProvider extends PackageServiceProvider
     public function packageBooted(): void
     {
         $this->app->make(Router::class)->aliasMiddleware('sahmati.consent', RequireConsent::class);
-
-        // Tell processors on withdrawal and erasure (only those with a 'notify' setting).
-        $events = $this->app->make(Dispatcher::class);
-        $events->listen(ConsentWithdrawn::class, [ProcessorNotifier::class, 'handleWithdrawn']);
-        $events->listen(PrincipalErased::class, [ProcessorNotifier::class, 'handleErased']);
 
         // <x-sahmati::consent-form />, <x-sahmati::banner />
         Blade::anonymousComponentPath(__DIR__.'/../resources/views/components', 'sahmati');

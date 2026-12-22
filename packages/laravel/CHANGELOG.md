@@ -4,8 +4,11 @@ All notable changes to `sahmati/laravel`. This project follows [Semantic Version
 
 ## [Unreleased]
 
-### Spec: processor notification delivery (PN-4)
-- No code change. The spec now states the delivery guarantee for processor notifications (rule PN-4), shared with the Node package, which also gained `notify` webhooks in the same format. This package writes the rows from its `ConsentWithdrawn` / `PrincipalErased` listeners right after the change rather than in the same transaction, so a crash between the two can still lose them; PN-4 records this as a known gap.
+### Processor notifications are saved with the change (PN-4)
+- The `ProcessorNotification` rows are now written in the same database transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim (they were written by the `ConsentWithdrawn` / `PrincipalErased` listeners after the change, so a crash in between lost them). A rolled-back withdrawal leaves no row. Send jobs are still dispatched after commit.
+- New `php artisan sahmati:processors --stuck` (`ProcessorNotifier::sendStuck()`): queues rows saved more than 15 minutes ago that were never attempted (the process stopped between commit and queueing). Schedule it.
+- Removed `ProcessorNotifier::handleWithdrawn()` / `handleErased()` and their listener registrations; `queue()` is called directly. If you registered them yourself, remove that or you get duplicate rows.
+- Spec rule PN-4 states this delivery guarantee for both packages; the Node package gained the same feature.
 
 ### Upgrading from 0.1.0
 Run `php artisan sahmati:install` (or `vendor:publish --tag=sahmati-migrations`) and `php artisan migrate`. The new migration `update_sahmati_tables_0_2` only adds columns and indexes, and splits existing Rule 8(3) holds into one row per resource.

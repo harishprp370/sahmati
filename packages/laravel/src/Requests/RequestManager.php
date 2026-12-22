@@ -225,6 +225,8 @@ class RequestManager
         $holds = [];
 
         DB::transaction(function () use (&$request, $ref, $progress, $erased, &$holds) {
+            // Saved with the completion (PN-4): s.8(7)(b) survives a crash after commit.
+            app(ProcessorNotifier::class)->queue($ref, $this->allProcessors(), 'principal.erased', ['instruction' => 'erase']);
             $request = $this->lockOpen($request);
             $active = $this->holds->active($ref);
             if ($active->isEmpty()) {

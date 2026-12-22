@@ -361,6 +361,7 @@ Sahmati::processors()->identifyUsing(fn (PrincipalRef $ref, string $processor) =
 
 - **Webhooks are signed.** The body is JSON. `X-Sahmati-Signature: sha256=HMAC_SHA256(secret, X-Sahmati-Timestamp + "." + body)`. The receiver should check the signature and reject old timestamps.
 - **Queued with retries:** 1m, 5m, 15m, 1h, then 6h. Every attempt is logged, which is your proof the processor was told. With the `sync` queue a failure is logged but never breaks the person's request.
+- **Saved with the change.** The notification rows are written in the same database transaction as the withdrawal or erasure, so a crash afterwards cannot lose them. Schedule `php artisan sahmati:processors --stuck` (every 15 minutes, say) to queue rows whose send job never reached the queue. Delivery is at least once: de-duplicate on `delivery_id`.
 - **Identifiers are encrypted** while waiting, and removed once delivered.
 - After the last retry, `ProcessorNotificationFailed` fires. You can follow up from **Staff → Processors**, or run `php artisan sahmati:processors --retry`.
 

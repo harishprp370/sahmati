@@ -7,6 +7,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Sahmati\Laravel\Consent\ConsentMemo;
 use Sahmati\Laravel\Events\InactivityNotice;
 use Sahmati\Laravel\Events\PrincipalErased;
@@ -194,17 +195,27 @@ class RetentionManager
                 // Claim the person first, so two servers never both erase and emit. The claim is
                 // the explicit inactivity marker (H-3 erases held items later, even after new
                 // activity) and starts a new erasure generation (H-6). It fails if they came back.
-                $won = PrincipalState::query()->whereKey($state->getKey())
-                    ->whereNull('restricted_at')->whereNull('anonymised_at')
-                    ->where('notified_inactivity_at', $state->notified_inactivity_at)
-                    ->where('last_activity_at', $state->last_activity_at)
-                    ->increment('erasure_generation', 1, ['restricted_at' => now(), 'inactivity_erased_at' => now(), 'updated_at' => now()]);
+                // The processor notifications are saved with the claim (PN-4); identifiers are
+                // captured first, while the data still exists.
+                $notifier = app(ProcessorNotifier::class);
+                $notifier->capture($ref);
+                $won = DB::transaction(function () use ($state, $ref, $notifier) {
+                    $won = PrincipalState::query()->whereKey($state->getKey())
+                        ->whereNull('restricted_at')->whereNull('anonymised_at')
+                        ->where('notified_inactivity_at', $state->notified_inactivity_at)
+                        ->where('last_activity_at', $state->last_activity_at)
+                        ->increment('erasure_generation', 1, ['restricted_at' => now(), 'inactivity_erased_at' => now(), 'updated_at' => now()]);
+                    if ($won === 1) {
+                        $notifier->queue($ref, $this->allProcessors(), 'principal.erased', ['instruction' => 'erase']);
+                    }
+
+                    return $won;
+                });
                 if ($won !== 1) {
                     continue;
                 }
                 $state->refresh();
                 ConsentMemo::forgetFor($state);
-                app(ProcessorNotifier::class)->capture($ref);   // before the data is gone
                 try {
                     $erased = $this->personalData->erase($ref, $state->erasure_generation);
                 } catch (\Throwable $e) {

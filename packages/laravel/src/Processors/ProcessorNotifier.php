@@ -5,8 +5,6 @@ namespace Sahmati\Laravel\Processors;
 use Closure;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Str;
-use Sahmati\Laravel\Events\ConsentWithdrawn;
-use Sahmati\Laravel\Events\PrincipalErased;
 use Sahmati\Laravel\Models\ProcessorNotification;
 use Sahmati\Laravel\Support\PrincipalRef;
 
@@ -16,7 +14,9 @@ use Sahmati\Laravel\Support\PrincipalRef;
  * config('sahmati.processors.mailer.notify') = ['webhook' => 'https://...', 'secret' => env('MAILER_SECRET')]
  *                                           or ['class' => App\Privacy\TellMailer::class]   // implements Notifier
  *
- * Sends are queued with retries and every attempt is logged in processor_notifications.
+ * The rows are written in the same transaction as the withdrawal or erasure (PN-4), sends are
+ * queued after commit with retries, and every attempt is logged in processor_notifications.
+ * Rows whose job was never queued (the process stopped after commit) are sent by sendStuck().
  */
 class ProcessorNotifier
 {
@@ -65,22 +65,7 @@ class ProcessorNotifier
         }
     }
 
-    public function handleWithdrawn(ConsentWithdrawn $event): void
-    {
-        $this->queue($event->principal, $event->processors, $event->name(), [
-            'purpose' => $event->record->purpose_key,
-            'instruction' => 'stop_processing',
-        ]);
-    }
-
-    public function handleErased(PrincipalErased $event): void
-    {
-        $this->queue($event->principal, $event->processors, $event->name(), [
-            'instruction' => 'erase',
-        ]);
-    }
-
-    /** Record the notifications, then send them on the queue (after the DB commit). */
+    /** Record the notifications (call inside the change's transaction), then send them on the queue after commit. */
     public function queue(PrincipalRef $ref, array $processorKeys, string $event, array $extra): array
     {
         $created = [];
@@ -109,6 +94,24 @@ class ProcessorNotifier
         }
 
         return $created;
+    }
+
+    /**
+     * Queue rows that were saved but never sent: still pending, no attempt, older than
+     * $minutes (the process stopped between commit and queueing). Run from the scheduler.
+     * Delivery is at least once; processors de-duplicate on delivery_id.
+     */
+    public function sendStuck(int $minutes = 15): int
+    {
+        $count = 0;
+        $query = ProcessorNotification::query()->where('status', 'pending')->where('attempts', 0)
+            ->where('created_at', '<', now()->subMinutes($minutes));
+        foreach ($query->lazyById(500) as $n) {
+            dispatch(new SendProcessorNotification($n->id));
+            $count++;
+        }
+
+        return $count;
     }
 
     /** Send again everything that failed. */
