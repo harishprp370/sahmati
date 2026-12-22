@@ -38,7 +38,9 @@ export class Principals {
     // on a new person) race on the unique key: the loser retries as an update.
     const write = () => db.updateTable('principal_states').set(values)
       .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).executeTakeFirst();
-    if (Number((await write()).numUpdatedRows) === 0 && !(await this.state(ref, db))) {
+    // 0 rows: no row yet (or, on MySQL, a row the update left unchanged; the insert then fails as
+    // a duplicate and the update runs again, harmlessly).
+    if (Number((await write()).numUpdatedRows) === 0) {
       try {
         await db.insertInto('principal_states').values({
           ...stamps(this.ctx), ...principalColumns(ref), is_child: 0, restricted_at: null, anonymised_at: null,

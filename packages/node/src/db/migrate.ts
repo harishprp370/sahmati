@@ -87,7 +87,7 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('inactivity_erased_at', TS)
     .addColumn('erasure_generation', 'integer', (c) => c.notNull().defaultTo(0))
     .execute();
-  await addMissing(any, prefix, 'principal_states', [['inactivity_erased_at', TS], ['erasure_generation', 'integer']]);
+  await addMissing(any, 'principal_states', [['inactivity_erased_at', TS], ['erasure_generation', 'integer']]);
   await index('principal_states_ref', 'principal_states', ['principal_type', 'principal_id'], true);
 
   await principal(base(table('guardians')))
@@ -202,7 +202,7 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('erased_at', TS, (c) => c.notNull())
     .addColumn('generation', 'integer', (c) => c.notNull().defaultTo(0))
     .execute();
-  await addMissing(any, prefix, 'erasures', [['generation', 'integer']]);
+  await addMissing(any, 'erasures', [['generation', 'integer']]);
   // Erase-once is per erasure (H-6): a later erasure may erase a resource again. 0.1.0 had a
   // unique key without the generation; drop it.
   await dropIndex(any, mysql, prefix, 'erasures_once', 'erasures');
@@ -217,14 +217,20 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
   void sql; // reserved for dialect-specific tweaks
 }
 
-/** Add columns that a 0.1.0 install lacks (integers default to 0). */
-async function addMissing(db: Kysely<any>, prefix: string, name: string, columns: [string, string][]): Promise<void> {
-  const table = (await db.introspection.getTables()).find((t) => t.name === `${prefix}${name}`);
-  if (!table) return;
+/**
+ * Add columns that a 0.1.0 install lacks (integers default to 0). Tries each and ignores
+ * "already exists": introspection can see same-named tables in other schemas.
+ */
+async function addMissing(db: Kysely<any>, name: string, columns: [string, string][]): Promise<void> {
   for (const [column, type] of columns) {
-    if (table.columns.some((c) => c.name === column)) continue;
-    await db.schema.alterTable(name)
-      .addColumn(column, type as 'integer', (c) => (type === 'integer' ? c.notNull().defaultTo(0) : c)).execute();
+    try {
+      await db.schema.alterTable(name)
+        .addColumn(column, type as 'integer', (c) => (type === 'integer' ? c.notNull().defaultTo(0) : c)).execute();
+    } catch (error) {
+      const e = error as { code?: string; errno?: number; message?: string };
+      // Postgres 42701, MySQL ER_DUP_FIELDNAME, SQLite "duplicate column name".
+      if (!(e.code === '42701' || e.errno === 1060 || /duplicate column/i.test(String(e.message)))) throw error;
+    }
   }
 }
 
