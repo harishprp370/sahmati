@@ -7,7 +7,7 @@ All notable changes to `sahmati/laravel`. This project follows [Semantic Version
 ### Processor notifications are saved with the change (PN-4)
 - The `ProcessorNotification` rows are now written in the same database transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim (they were written by the `ConsentWithdrawn` / `PrincipalErased` listeners after the change, so a crash in between lost them). A rolled-back withdrawal leaves no row. Send jobs are still dispatched after commit.
 - New `php artisan sahmati:processors --stuck` (`ProcessorNotifier::sendStuck()`): queues rows saved more than 15 minutes ago that were never attempted (the process stopped between commit and queueing). Schedule it.
-- Removed `ProcessorNotifier::handleWithdrawn()` / `handleErased()` and their listener registrations; `queue()` is called directly. If you registered them yourself, remove that or you get duplicate rows.
+- Removed `ProcessorNotifier::handleWithdrawn()` / `handleErased()` and their listener registrations; `queue()` is called directly. If you registered them as listeners yourself, remove those registrations.
 - Spec rule PN-4 states this delivery guarantee for both packages; the Node package gained the same feature.
 
 ### Upgrading from 0.1.0
