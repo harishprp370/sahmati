@@ -11,7 +11,6 @@ Fixed, from a release-readiness review:
 - **RunErasure:** when every retry fails, `failed()` records `failed_at` and `failed_error` on the request's progress (shown on the staff console) and reports the exception. The request stays in progress and the person restricted until someone presses Complete again.
 - **R-9:** parallel opens for one person could pass `requests.max_open`; the count now runs in the insert's transaction behind a lock on the person's state row.
 - Records now match `spec/schemas` (checked in the test suite).
-- `league/commonmark` 2.11.1 in the lock file (GHSA-3jp3-hwvj-8g9p).
 
 ## [0.2.0] - 2026-12-22
 
