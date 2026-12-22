@@ -8,7 +8,7 @@
 | `complaint_info` | string | text about the Data Protection Board | Rule 3(c)(iii) |
 | `locale` | string | `en` | |
 | `purposes` | map key → purpose | `{}` | See data model |
-| `processors` | map key → processor | `{}` | |
+| `processors` | map key → processor | `{}` | `name`, `purposes[]`, `data_items[]`, and optional `notify`: `{webhook, secret?, headers?, timeout?}` or a port channel (Laravel `class`, Node `handler`) — exactly one (PN-1) |
 | `consent.on_failure` | `closed` \| `cache` \| `open` | `closed` | G-3 |
 | `consent.cache_ttl_seconds` | int | 60 | |
 | `consent.record_retention_years` | int | 7 | D-026. Not used yet in 0.x |

@@ -2,6 +2,8 @@
 
 In-process events (Laravel events, Node EventEmitter). Names are canonical; ports MAY map them to class names (e.g. `consent.withdrawn` → `ConsentWithdrawn`).
 
+Events are emitted after the change is saved and are best-effort: a listener that fails, or a process that stops before listeners finish, is not retried. Processor duties (s.6(6), s.8(7)(b)) that must not be lost go through ProcessorNotifications instead (PN-1 … PN-4), which are saved with the change and retried.
+
 Every payload has `event`, `at` and, where relevant, `principal: {type, id}` and `tenant_id`.
 
 | Event | When | Extra payload |

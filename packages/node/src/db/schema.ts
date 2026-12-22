@@ -79,6 +79,18 @@ export interface MarkerTable extends Base {
   key: string; at: string;
 }
 
+/** The outbox for s.6(6) / s.8(7)(b) processor duties (PN-1 … PN-4). */
+export interface ProcessorNotificationTable extends Base, Principal {
+  processor: string; event: string; channel: string;
+  /** JSON, encrypted when an encryptionKey is set. */
+  payload: string;
+  status: string; attempts: number; last_error: string | null; delivered_at: string | null;
+  /** Not sent before this time (backoff). */
+  next_attempt_at: string | null;
+  /** Lease of the server sending it; a send not finished by then can be claimed again. */
+  claimed_until: string | null;
+}
+
 /** One row (id 'sahmati'): the last migrate() step applied. */
 export interface SchemaVersionTable {
   id: string; version: number; updated_at: string;
@@ -100,5 +112,6 @@ export interface SahmatiDatabase {
   notice_deliveries: NoticeDeliveryTable;
   markers: MarkerTable;
   erasures: ErasureTable;
+  processor_notifications: ProcessorNotificationTable;
   schema_version: SchemaVersionTable;
 }

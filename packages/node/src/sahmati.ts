@@ -13,6 +13,7 @@ import { type LogAction, Logs } from './logs.js';
 import { Notices } from './notices.js';
 import { PersonalData } from './personal-data.js';
 import { Principals } from './principals.js';
+import { type Identify, type Notifier, Processors } from './processors.js';
 import { Purposes } from './purposes.js';
 import { Requests } from './requests.js';
 import { Retention } from './retention.js';
@@ -36,6 +37,14 @@ export interface SahmatiOptions {
    * old key here and run `requests.reencrypt()`; remove it once that reports nothing unreadable.
    */
   previousEncryptionKeys?: EncryptionKey[];
+  /** Functions named by `processors.<key>.notify.handler` (PN-1). Throw to have the send retried. */
+  notifiers?: Record<string, Notifier>;
+  /**
+   * What processors need to find the person in their own system, e.g. `{ email }`. Called before
+   * erasure, while the data still exists; stored with the notification (encrypted when an
+   * encryptionKey is set) and removed once delivered (PN-3).
+   */
+  identify?: Identify;
   /** For tests and jobs: control "now". */
   clock?: Clock;
   /** Skip config validation at start-up (not recommended). */
@@ -62,6 +71,8 @@ export class Sahmati {
   readonly requests: Requests;
   readonly breaches: Breaches;
   readonly retention: Retention;
+  /** Processor notifications: the outbox for withdrawals and erasures (PN-1 … PN-4). */
+  readonly processors: Processors;
   private readonly ctx: Context;
 
   constructor(options: SahmatiOptions) {
@@ -78,12 +89,14 @@ export class Sahmati {
     this.principals = new Principals(this.ctx);
     this.holds = new Holds(this.ctx);
     this.logs = new Logs(this.ctx, this.holds);
-    this.consents = new Consents(this.ctx, this.purposes, this.notices, this.principals, this.holds);
+    const cipher = options.encryptionKey ? new Cipher(options.encryptionKey, options.previousEncryptionKeys ?? []) : null;
+    this.processors = new Processors(this.ctx, cipher, options.notifiers ?? {}, options.identify ?? null);
+    this.consents = new Consents(this.ctx, this.purposes, this.notices, this.principals, this.holds, this.processors);
     this.personalData = new PersonalData(this.ctx, this.holds);
     this.requests = new Requests(this.ctx, this.principals, this.personalData, this.holds, this.logs, this.consents, this.purposes,
-      options.encryptionKey ? new Cipher(options.encryptionKey, options.previousEncryptionKeys ?? []) : null);
+      cipher, this.processors);
     this.breaches = new Breaches(this.ctx);
-    this.retention = new Retention(this.ctx, this.principals, this.personalData, this.holds, this.purposes);
+    this.retention = new Retention(this.ctx, this.principals, this.personalData, this.holds, this.purposes, this.processors);
   }
 
   /** Create Sahmati's tables (idempotent) and sync purposes from config. */
@@ -107,9 +120,13 @@ export class Sahmati {
     return this.logs.log(principal, action, purpose, resource);
   }
 
-  /** Run every few minutes: request.overdue and breach reminders. */
-  async checkDeadlines(): Promise<{ requests: number; breaches: number }> {
-    return { requests: await this.requests.checkDeadlines(), breaches: await this.breaches.checkDeadlines() };
+  /** Run every few minutes: request.overdue, breach reminders, and processor notifications that are due. */
+  async checkDeadlines(): Promise<{ requests: number; breaches: number; processors: { delivered: number; retrying: number; failed: number } }> {
+    return {
+      requests: await this.requests.checkDeadlines(),
+      breaches: await this.breaches.checkDeadlines(),
+      processors: await this.processors.deliverPending(),
+    };
   }
 
   /** Problems with the config; empty when valid. */

@@ -18,7 +18,7 @@ function principal(t: Builder): Builder {
 }
 
 /** The schema this version of Sahmati expects: the number of the last step below. */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 interface Step {
   version: number;
@@ -60,6 +60,23 @@ const STEPS: Step[] = [
   // MySQL `text` stops at 64 KB; access exports and erasure progress can be larger.
   { version: 5, run: async (m) => {
     if (m.mysql) await widenToLongtext(m.db, m.prefix, 'data_requests', ['response', 'progress']);
+  } },
+  // The processor notification outbox (PN-1 … PN-4), same table name and columns as Laravel's.
+  { version: 6, run: async ({ db, mysql, index }) => {
+    await principal(base(db.schema.createTable('processor_notifications').ifNotExists() as unknown as Builder))
+      .addColumn('processor', 'varchar(191)', (c) => c.notNull())
+      .addColumn('event', 'varchar(64)', (c) => c.notNull())
+      .addColumn('payload', mysql ? sql`longtext` : 'text', (c) => c.notNull())
+      .addColumn('channel', 'varchar(16)', (c) => c.notNull())
+      .addColumn('status', 'varchar(16)', (c) => c.notNull())
+      .addColumn('attempts', 'integer', (c) => c.notNull().defaultTo(0))
+      .addColumn('last_error', 'text')
+      .addColumn('delivered_at', TS)
+      .addColumn('next_attempt_at', TS)
+      .addColumn('claimed_until', TS)
+      .execute();
+    await index('processor_notifications_due', 'processor_notifications', ['status', 'next_attempt_at']);
+    await index('processor_notifications_ref', 'processor_notifications', ['principal_type', 'principal_id']);
   } },
 ];
 

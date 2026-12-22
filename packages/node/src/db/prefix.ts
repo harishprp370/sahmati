@@ -6,7 +6,7 @@ import {
 /** Sahmati's own tables (keys of SahmatiDatabase). Anything else, such as an alias, is left alone. */
 const TABLES = new Set([
   'purposes', 'notices', 'consents', 'principal_states', 'guardians', 'nominees', 'data_requests', 'holds',
-  'processing_logs', 'sharing_logs', 'breaches', 'breach_notifications', 'notice_deliveries', 'markers', 'erasures', 'schema_version',
+  'processing_logs', 'sharing_logs', 'breaches', 'breach_notifications', 'notice_deliveries', 'markers', 'erasures', 'processor_notifications', 'schema_version',
 ]);
 
 class PrefixTransformer extends OperationNodeTransformer {

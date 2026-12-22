@@ -17,16 +17,32 @@ export interface PurposeConfig {
   active?: boolean;
 }
 
+/** A signed webhook, or a function passed to `createSahmati({ notifiers })` under this name. */
+export interface ProcessorNotify {
+  webhook?: string;
+  /** HMAC secret for `X-Sahmati-Signature`. */
+  secret?: string;
+  headers?: Record<string, string>;
+  /** Seconds (default 15). */
+  timeout?: number;
+  handler?: string;
+}
+
 export interface ProcessorConfig {
   name: string;
   /** Purposes this processor works on: it is listed on `consent.withdrawn` for them. */
   purposes?: string[];
-  /** Not used yet: recorded for your own records. */
+  /** Sent to the processor in its notifications (PN-2). */
   data_items?: string[];
   /** Not used yet: recorded for your own records. */
   contract_has_security_clause?: boolean;
   /** Not used yet: an inactive processor is still listed on `consent.withdrawn`. */
   active?: boolean;
+  /**
+   * How to tell this processor about withdrawals and erasures (PN-1). Without it, nothing is
+   * recorded and your `consent.withdrawn` / `principal.erased` listeners are on their own.
+   */
+  notify?: ProcessorNotify;
 }
 
 /** Settings, same keys as spec/config.md. */
@@ -142,6 +158,12 @@ export function validateConfig(config: SahmatiConfig): string[] {
   for (const [key, p] of Object.entries(config.processors)) {
     for (const purpose of p.purposes ?? []) {
       if (!config.purposes[purpose]) errors.push(`processors.${key}: unknown purpose '${purpose}'.`);
+    }
+    const n = p.notify;
+    if (n != null) {
+      if ((n.webhook == null) === (n.handler == null)) errors.push(`processors.${key}.notify needs exactly one of webhook or handler.`);
+      if (n.webhook != null && !/^https?:\/\/\S+$/.test(String(n.webhook))) errors.push(`processors.${key}.notify.webhook must be an http(s) URL.`);
+      if (n.timeout != null && !(Number(n.timeout) > 0)) errors.push(`processors.${key}.notify.timeout must be a positive number of seconds.`);
     }
   }
   return errors;

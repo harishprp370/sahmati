@@ -140,11 +140,11 @@ await sahmati.logs.share(user, 'mailer', ['email'], 'marketing'); // shows up in
 Run these from your scheduler (cron, BullMQ, a serverless timer):
 
 ```ts
-await sahmati.checkDeadlines(); // every 15 minutes: overdue requests, breach reminders
+await sahmati.checkDeadlines(); // every few minutes: overdue requests, breach reminders, processor notifications due
 await sahmati.retention.run();  // daily: erasure after holds end, retention.due, inactivity
 ```
 
-Both are safe to run on several servers at once: no event is emitted twice. Events are emitted in memory after the write, so a crash in between can lose one; a durable outbox is planned.
+Both are safe to run on several servers at once: no event is emitted twice. Events are in memory and best-effort (see [Events](#events)); processor notifications are not, see [Processors](#processors).
 
 ## Breaches
 
@@ -154,6 +154,28 @@ const breach = await sahmati.breaches.record({ kind: 'confidentiality', descript
 await sahmati.breaches.notify(breach.id, user, 'email', { description, consequences, mitigation, safety_steps });
 await sahmati.breaches.reportDraft(breach.id); // Rule 7(2)(b)(i)–(vi)
 ```
+
+## Processors
+
+Processors with a `notify` setting are told when a person withdraws consent (s.6(6), `instruction: 'stop_processing'`) or is erased (s.8(7)(b), `instruction: 'erase'`). The notification is saved in `sahmati_processor_notifications` in the same transaction as the withdrawal or erasure, then sent after commit. If the process stops first, or the send fails, `checkDeadlines()` (or `sahmati.processors.deliverPending()`) sends it later, with backoff (6 tries over about 7.5 hours), and several servers can run it at once. Delivery is at least once: de-duplicate on `delivery_id`.
+
+```ts
+const sahmati = createSahmati({
+  db,
+  config: {
+    processors: {
+      mailer: { name: 'MailCo', purposes: ['marketing'], data_items: ['email'],
+        notify: { webhook: 'https://mailco.example/hooks/privacy', secret: process.env.MAILCO_SECRET } },
+      crm: { name: 'CRM', purposes: ['marketing'], notify: { handler: 'crm' } },
+    },
+  },
+  notifiers: { crm: async (n) => crm.forget(n.payload?.identifiers) },  // throw to retry
+  identify: async (ref, processor) => ({ email: (await users.find(ref.id))?.email }),  // captured before erasure
+  encryptionKey: process.env.SAHMATI_KEY,  // notifications hold identifiers: encrypted at rest
+});
+```
+
+Webhooks are the same as the Laravel package: a JSON body (`event`, `processor`, `delivery_id`, `principal`, `identifiers`, `data_items`, `at`, `instruction`, and `purpose` for withdrawals) with `X-Sahmati-Event`, `X-Sahmati-Delivery`, `X-Sahmati-Timestamp` and, with a secret, `X-Sahmati-Signature: sha256=HMAC_SHA256(secret, timestamp + "." + body)`. Check the signature and reject old timestamps. Identifiers are removed once delivered. After the last try the row is `failed` and `processor.notification_failed` is emitted; `sahmati.processors.retryFailed()` sends those again. `processors.forPrincipal(ref)` lists what was sent about a person. Processors without `notify` get no row: tell them from the events below.
 
 ## Events
 
@@ -165,7 +187,7 @@ sahmati.on('*', (e) => audit.write(e));
 sahmati.events.onError((err, e) => logger.error({ err, event: e.event }));
 ```
 
-Listeners run after the change is saved. A listener that throws never breaks the call that caused the event. The full list of events is in [spec/events.md](../../spec/events.md).
+Listeners run after the change is saved. A listener that throws never breaks the call that caused the event; it goes to `onError` and is not retried, and a process that stops after the write can lose an event. Use `notify` (above) for anything that must reach a processor. The full list of events is in [spec/events.md](../../spec/events.md).
 
 ## Errors
 
@@ -175,7 +197,7 @@ Every error is a `SahmatiError` with a `code`, such as `NO_PUBLISHED_NOTICE`, `C
 
 See [CHANGELOG.md](CHANGELOG.md#known-limitations).
 
-These settings are accepted and validated but not used yet: `consent.record_retention_years` (consent records are kept until you prune them), `children.age_threshold` (mark children with `principals.markChild()`), `retention.inactivity.class`, and the processor fields `data_items`, `contract_has_security_clause` and `active`.
+These settings are accepted and validated but not used yet: `consent.record_retention_years` (consent records are kept until you prune them), `children.age_threshold` (mark children with `principals.markChild()`), `retention.inactivity.class`, and the processor fields `contract_has_security_clause` and `active`.
 
 ## License
 

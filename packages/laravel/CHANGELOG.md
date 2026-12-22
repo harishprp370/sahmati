@@ -4,6 +4,9 @@ All notable changes to `sahmati/laravel`. This project follows [Semantic Version
 
 ## [Unreleased]
 
+### Spec: processor notification delivery (PN-4)
+- No code change. The spec now states the delivery guarantee for processor notifications (rule PN-4), shared with the Node package, which also gained `notify` webhooks in the same format. This package writes the rows from its `ConsentWithdrawn` / `PrincipalErased` listeners right after the change rather than in the same transaction, so a crash between the two can still lose them; PN-4 records this as a known gap.
+
 ### Upgrading from 0.1.0
 Run `php artisan sahmati:install` (or `vendor:publish --tag=sahmati-migrations`) and `php artisan migrate`. The new migration `update_sahmati_tables_0_2` only adds columns and indexes, and splits existing Rule 8(3) holds into one row per resource.
 

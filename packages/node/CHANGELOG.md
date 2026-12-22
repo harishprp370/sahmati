@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Node review, 1.3 (processor duties survive a crash)
+
+- New: processor notifications, the same feature as the Laravel package. A processor with `notify: { webhook, secret?, headers?, timeout? }` or `notify: { handler }` (a function passed as `createSahmati({ notifiers })`) gets one `sahmati_processor_notifications` row per withdrawal (`instruction: 'stop_processing'`, s.6(6)) and erasure (`instruction: 'erase'`, s.8(7)(b)). The row is written in the same transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim, and sent after commit.
+- New `sahmati.processors`: `deliverPending()` sends rows never sent (the process stopped after commit) or due for a retry, claiming each with a conditional update and a 5-minute lease, so several servers can run it; `checkDeadlines()` calls it and returns `processors: { delivered, retrying, failed }`. Six tries with backoff (1 min, 5 min, 15 min, 1 h, 6 h), `attempts` and `last_error` recorded, then `failed` and the new `processor.notification_failed` event; `retryFailed()`, `find()`, `forPrincipal()`, `idle()`, `Processors.signature()`.
+- New `identify` option: what each processor needs to find the person, captured before erasure (kept sealed on the erasure request across retries), stored encrypted when an `encryptionKey` is set, and removed once delivered. Processor `data_items` is now sent in the payload.
+- Webhook format and signature match the Laravel package (spec PN-2): one model in the spec, new rule PN-4 for the delivery guarantee.
+- Decision: only processor notifications go through the outbox, not every event. They are the duties the Act puts on the fiduciary toward processors, and they have an external receiver to retry against. The other events are informational for the app, or are re-derived from saved state by the jobs (`request.overdue`, breach reminders, `retention.due`); writing each one to a table would grow it for no guarantee anyone needs. Events stay best-effort in-process notifications, documented as such.
+- `migrate()` step 6 creates the table (`SCHEMA_VERSION` 6).
+
 ### Node review, 1.4 (encryption keys) and schema versions
 
 - Encrypted values are written as `enc:v2:<key id>:...` with a key derived by HKDF-SHA256 (was `sha256(secret)`). `enc:v1:` values from earlier versions are still read. `encryptionKey` may be a string or raw bytes.
@@ -62,4 +71,5 @@ First release. Implements spec 0.1.0 and passes all 17 conformance cases.
 
 - Same as the Laravel package: per-resource Rule 8(3) holds are coarse, no inactivity exemptions, age is not read from date of birth, consent records are not auto-pruned, no database-level immutability.
 - The withdraw and complete/reject locks are per process. With several servers, a double submit can still race; the database guards stop a closed request from changing.
-- Processor webhooks (the Laravel `notify` feature) and server-rendered screens are not in the Node package yet; use `@sahmati/widgets` for the UI. Listen to `consent.withdrawn` and `principal.erased` and call your processors yourself.
+- Server-rendered screens are not in the Node package; use `@sahmati/widgets` for the UI.
+- In-process events are best-effort (not retried, lost if the process stops after the write). Processor duties go through `notify`, which is durable.

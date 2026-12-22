@@ -144,4 +144,4 @@ Principal ref, `resource`, `source` (the erase handler's name), `request_id` (nu
 `key` (unique), `at`. Records one-time job actions so they are not repeated (e.g. `retention.due` per withdrawal).
 
 ## ProcessorNotification
-`processor`, `event`, principal ref, `payload` (encrypted), `channel` (`webhook` | `class`), `status` (`pending` | `delivered` | `failed`), `attempts`, `last_error`, `delivered_at`.
+`processor`, `event`, principal ref, `payload` (encrypted; JSON body of PN-2 without `delivery_id`, which is the row id), `channel` (`webhook` | `class` in Laravel | `handler` in Node), `status` (`pending` | `delivered` | `failed`), `attempts`, `last_error`, `delivered_at`. The outbox for s.6(6) and s.8(7)(b) (PN-4). Ports that schedule retries in the table (Node) add `next_attempt_at` (not sent before) and `claimed_until` (the sending server's lease); Laravel's queue keeps these itself.

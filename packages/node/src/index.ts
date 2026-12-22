@@ -1,8 +1,9 @@
 export { Sahmati, createSahmati, type SahmatiOptions } from './sahmati.js';
-export { defaults, resolveConfig, validateConfig, SPEC_VERSION, type SahmatiConfig, type PurposeConfig, type ProcessorConfig, type DeepPartial } from './config.js';
+export { defaults, resolveConfig, validateConfig, SPEC_VERSION, type SahmatiConfig, type PurposeConfig, type ProcessorConfig, type ProcessorNotify, type DeepPartial } from './config.js';
 export { SahmatiError, ErrorCode } from './errors.js';
 export { Events, type SahmatiEvent, type EventName, type Listener } from './events.js';
 export { type PrincipalRef, type PrincipalLike, type Clock, principalRef, systemClock } from './support.js';
+export { Processors, MAX_ATTEMPTS, BACKOFF_SECONDS, type ProcessorNotification, type Notifier, type Identify } from './processors.js';
 export type { DataSource } from './personal-data.js';
 export type { ConsentState, ConsentOptions } from './consents.js';
 export type { RequestType, RejectReason } from './requests.js';

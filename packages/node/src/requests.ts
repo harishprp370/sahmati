@@ -6,6 +6,7 @@ import type { Holds } from './holds.js';
 import type { Logs } from './logs.js';
 import type { PersonalData } from './personal-data.js';
 import type { Principals } from './principals.js';
+import type { Processors } from './processors.js';
 import type { Purposes } from './purposes.js';
 import { type DataRequest, dataRequest } from './records.js';
 import type { SahmatiEvent } from './events.js';
@@ -30,6 +31,7 @@ export class Requests {
     private consents: Consents,
     private purposes: Purposes,
     private cipher: Cipher | null,
+    private processors: Processors,
   ) {}
 
   /** Open a request. The app verifies identity first and says how (`identityMethod`). */
@@ -113,10 +115,13 @@ export class Requests {
   private async runErasure(request: DataRequest, response: Record<string, unknown>): Promise<DataRequest> {
     const id = request.id;
     const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
-    const progress: { sources: Record<string, { status: 'done' | 'failed'; error?: string; at: string }>; response?: Record<string, unknown>; generation?: number } =
-      { sources: {}, ...(request.progress ?? {}) };
+    const progress: { sources: Record<string, { status: 'done' | 'failed'; error?: string; at: string }>; response?: Record<string, unknown>;
+      generation?: number; identifiers?: string } = { sources: {}, ...(request.progress ?? {}) };
     progress.response = { ...(progress.response ?? {}), ...response };
 
+    // What processors need to find the person (PN-3), captured before anything is erased and kept
+    // (sealed) on the request, so a retry after a crash still has it.
+    progress.identifiers ??= this.processors.seal(await this.processors.capture(ref, this.allProcessors()));
     if (request.progress === null) await this.personalData.runBeforeErase(ref);   // first attempt only
     // Each request is a new erasure (H-6); retries keep its generation.
     progress.generation ??= request.progress === null
@@ -146,14 +151,24 @@ export class Requests {
 
     const erased = (await this.ctx.db.selectFrom('erasures').select('resource').where('request_id', '=', id).orderBy('id').execute()).map((r) => r.resource);
     const holds = this.holds.describe(await this.holds.active(ref));
+    let identifiers: Record<string, Record<string, unknown>> = {};
+    try {
+      identifiers = this.processors.unseal(progress.identifiers);
+    } catch (error) {
+      this.ctx.events.reportError(error);   // sealed with a key no longer configured: send without them
+    }
+    let notifications: string[] = [];
     const done = await this.ctx.db.transaction().execute(async (trx) => {
       const now = iso(this.ctx.clock.now());
       const out = { ...progress.response, erased, ...(holds.length ? { holds } : {}) };
       await this.close(trx, id, { status: 'completed', response: this.encode(withContact(this.ctx.config.contact, out)), completed_at: now, updated_at: now, progress: json({ sources: progress.sources }) });
       if (holds.length === 0) await this.principals.set(ref, { anonymised_at: now }, trx);
       await this.wipeExports(ref, trx);
+      // Saved with the completion (PN-1): s.8(7)(b) survives a crash after commit.
+      notifications = await this.processors.record(trx, ref, this.allProcessors(), 'principal.erased', { instruction: 'erase' }, identifiers);
       return this.find(id, trx);
     });
+    this.processors.dispatch(notifications);
 
     const at = iso(this.ctx.clock.now());
     this.emit({ event: 'principal.erased', at, principal: ref, items: erased, processors: this.allProcessors() });

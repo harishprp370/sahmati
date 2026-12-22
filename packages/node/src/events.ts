@@ -26,7 +26,8 @@ export type EventName =
   | 'breach.report_due_soon'
   | 'breach.report_overdue'
   | 'data.shared'
-  | 'retention.due';
+  | 'retention.due'
+  | 'processor.notification_failed';
 
 export type Listener = (event: SahmatiEvent) => void | Promise<void>;
 

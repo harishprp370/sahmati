@@ -3,6 +3,7 @@ import { ErrorCode, SahmatiError } from './errors.js';
 import type { Holds } from './holds.js';
 import type { PersonalData } from './personal-data.js';
 import type { Principals } from './principals.js';
+import type { Processors } from './processors.js';
 import type { Purposes } from './purposes.js';
 import type { PrincipalStateTable } from './db/schema.js';
 import { addDays, addHours, iso, type PrincipalRef } from './support.js';
@@ -14,7 +15,7 @@ import { type Selectable, sql } from 'kysely';
  */
 export class Retention {
   constructor(private ctx: Context, private principals: Principals, private personalData: PersonalData,
-    private holds: Holds, private purposes: Purposes) {}
+    private holds: Holds, private purposes: Purposes, private processors: Processors) {}
 
   async run() {
     return {
@@ -126,12 +127,20 @@ export class Retention {
       // Claim the person first, so two servers running this job never both erase and emit. The
       // claim is the explicit inactivity marker (H-3 picks up held items later) and starts a new
       // erasure generation (H-6). It fails if the person came back since the scan.
-      const claimed = await this.ctx.db.updateTable('principal_states')
-        .set((eb) => ({ restricted_at: iso(now), inactivity_erased_at: iso(now), updated_at: iso(now), erasure_generation: eb('erasure_generation', '+', 1) }))
-        .where('id', '=', state.id).where('restricted_at', 'is', null).where('anonymised_at', 'is', null)
-        .where('notified_inactivity_at', '=', state.notified_inactivity_at).where('last_activity_at', '=', state.last_activity_at!)
-        .executeTakeFirst();
-      if (Number(claimed.numUpdatedRows) !== 1) continue;
+      // The processor notifications (PN-1) are saved with the claim, so a crash after it cannot lose
+      // them; identifiers are captured first, while the data still exists.
+      const processors = Object.keys(this.ctx.config.processors);
+      const identifiers = await this.processors.capture(ref, processors);
+      const notifications = await this.ctx.db.transaction().execute(async (trx) => {
+        const claimed = await trx.updateTable('principal_states')
+          .set((eb) => ({ restricted_at: iso(now), inactivity_erased_at: iso(now), updated_at: iso(now), erasure_generation: eb('erasure_generation', '+', 1) }))
+          .where('id', '=', state.id).where('restricted_at', 'is', null).where('anonymised_at', 'is', null)
+          .where('notified_inactivity_at', '=', state.notified_inactivity_at).where('last_activity_at', '=', state.last_activity_at!)
+          .executeTakeFirst();
+        if (Number(claimed.numUpdatedRows) !== 1) return null;
+        return this.processors.record(trx, ref, processors, 'principal.erased', { instruction: 'erase' }, identifiers);
+      });
+      if (notifications === null) continue;
       const generation = (await this.principals.state(ref))?.erasure_generation ?? 0;
       await this.personalData.runBeforeErase(ref);
       let erased: string[] = [];
@@ -140,7 +149,8 @@ export class Retention {
       } catch (error) {
         this.ctx.events.reportError(error);   // the rest is erased by eraseReleased() on a later run
       }
-      this.ctx.events.emit({ event: 'principal.erased', at: iso(now), principal: ref, items: erased, processors: Object.keys(this.ctx.config.processors) });
+      this.processors.dispatch(notifications);
+      this.ctx.events.emit({ event: 'principal.erased', at: iso(now), principal: ref, items: erased, processors });
       if ((await this.holds.active(ref)).length === 0) await this.principals.set(ref, { anonymised_at: now });
       count++;
     }

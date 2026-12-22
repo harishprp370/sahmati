@@ -3,6 +3,7 @@ import { ErrorCode, SahmatiError } from './errors.js';
 import type { Holds } from './holds.js';
 import type { Notices } from './notices.js';
 import type { Principals } from './principals.js';
+import type { Processors } from './processors.js';
 import type { Purposes } from './purposes.js';
 import { type Consent, consent as toConsent } from './records.js';
 import { iso, type PrincipalLike, type PrincipalRef, principalColumns, principalRef } from './support.js';
@@ -29,6 +30,7 @@ export class Consents {
     private notices: Notices,
     private principals: Principals,
     private holds: Holds,
+    private processors: Processors,
   ) {}
 
   /** Record consent, linked to the notice shown (C-1, C-2, C-6, C-7, C-8). */
@@ -75,8 +77,19 @@ export class Consents {
     return this.serialise(`${ref.type}|${ref.id}|${purpose}`, async () => {
       const latest = await this.latest(ref, purpose);
       if (latest?.action !== 'grant') return null;
-      const record = await this.append(ref, purpose, 'withdraw', { ...options, notice_id: latest.notice_id });
-      this.emit('consent.withdrawn', ref, { purpose, processors: this.purposes.processorsFor(purpose), record_id: record.id });
+      // The withdrawal and the processor notifications (PN-1) are saved together: if the process
+      // stops after commit, deliverPending() still tells the processors (s.6(6)).
+      const processors = this.purposes.processorsFor(purpose);
+      const identifiers = await this.processors.capture(ref, processors);
+      const row = await this.row(ref, purpose, 'withdraw', { ...options, notice_id: latest.notice_id });
+      const notifications = await this.ctx.db.transaction().execute(async (trx) => {
+        await trx.insertInto('consents').values(row).execute();
+        return this.processors.record(trx, ref, processors, 'consent.withdrawn', { purpose, instruction: 'stop_processing' }, identifiers);
+      });
+      this.cache.delete(`${ref.type}|${ref.id}|${purpose}`);
+      this.processors.dispatch(notifications);
+      const record = toConsent(row);
+      this.emit('consent.withdrawn', ref, { purpose, processors, record_id: record.id });
       return record;
     });
   }
@@ -138,6 +151,13 @@ export class Consents {
   }
 
   private async append(ref: PrincipalRef, purpose: string, action: 'grant' | 'deny' | 'withdraw', options: ConsentOptions): Promise<Consent> {
+    const row = await this.row(ref, purpose, action, options);
+    await this.ctx.db.insertInto('consents').values(row).execute();
+    this.cache.delete(`${ref.type}|${ref.id}|${purpose}`);
+    return toConsent(row);
+  }
+
+  private async row(ref: PrincipalRef, purpose: string, action: 'grant' | 'deny' | 'withdraw', options: ConsentOptions) {
     let noticeId = options.notice_id ?? null;
     if (action === 'grant') {
       const notice = noticeId ? await this.notices.find(noticeId) : await this.notices.current(purpose);
@@ -156,9 +176,7 @@ export class Consents {
       actor: options.actor ?? 'self', actor_ref: options.actor_ref ?? null, source: options.source ?? null,
       ip: options.ip ?? null, user_agent: options.user_agent ? options.user_agent.slice(0, 255) : null, at: s.created_at,
     };
-    await this.ctx.db.insertInto('consents').values(row).execute();
-    this.cache.delete(`${ref.type}|${ref.id}|${purpose}`);
-    return toConsent(row);
+    return row;
   }
 
   private emit(event: 'consent.granted' | 'consent.denied' | 'consent.withdrawn', principal: PrincipalRef, extra: Record<string, unknown>) {
