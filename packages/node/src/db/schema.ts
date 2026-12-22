@@ -79,6 +79,11 @@ export interface MarkerTable extends Base {
   key: string; at: string;
 }
 
+/** One row (id 'sahmati'): the last migrate() step applied. */
+export interface SchemaVersionTable {
+  id: string; version: number; updated_at: string;
+}
+
 export interface SahmatiDatabase {
   purposes: PurposeTable;
   notices: NoticeTable;
@@ -95,4 +100,5 @@ export interface SahmatiDatabase {
   notice_deliveries: NoticeDeliveryTable;
   markers: MarkerTable;
   erasures: ErasureTable;
+  schema_version: SchemaVersionTable;
 }

@@ -3,6 +3,7 @@
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
@@ -10,6 +11,7 @@ use Sahmati\Laravel\Concerns\HasPersonalData;
 use Sahmati\Laravel\Events\BreachReportDueSoon;
 use Sahmati\Laravel\Exceptions\SahmatiException;
 use Sahmati\Laravel\Facades\Sahmati;
+use Sahmati\Laravel\Ui\PrivacyCentre;
 
 class FixCustomer extends Model
 {
@@ -127,4 +129,22 @@ it('masks multibyte text without breaking it', function () {
 it('allows dates after 2038 for holds', function () {
     $hold = Sahmati::holds()->add($this->customer, 'legal', 'Long retention law', now()->setDate(2045, 1, 1));
     expect($hold->fresh()->until->year)->toBe(2045);
+});
+
+it('keeps lists and erasure working when exports were encrypted with a key that is gone (1.4)', function () {
+    $access = Sahmati::requests()->complete(Sahmati::requests()->open($this->customer, 'access', 'session'));
+
+    // APP_KEY changed and the old key is not in APP_PREVIOUS_KEYS.
+    Model::encryptUsing(new Encrypter(random_bytes(32), 'aes-256-cbc'));
+    try {
+        $overview = app(PrivacyCentre::class)->overview($this->customer);
+        expect($overview['requests'][0])->toMatchArray(['id' => $access->id, 'downloadable' => false]);
+        expect($access->fresh()->response)->toBe(['unreadable' => true, 'export' => 'unreadable']);
+
+        $erasure = Sahmati::requests()->complete(Sahmati::requests()->open($this->customer, 'erasure', 'otp'));
+        expect($erasure->fresh()->status)->toBe('completed');
+        expect($access->fresh()->response['export'])->toBe('erased');
+    } finally {
+        Model::encryptUsing(null);
+    }
 });

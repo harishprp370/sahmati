@@ -30,7 +30,7 @@ export { Events };
  * Insert a row guarded by a unique index; false if it already exists.
  * Works on every database (no dialect-specific ON CONFLICT).
  */
-export async function insertOnce(db: Db, table: 'notice_deliveries' | 'markers' | 'erasures', row: Record<string, unknown>): Promise<boolean> {
+export async function insertOnce(db: Db, table: 'notice_deliveries' | 'markers' | 'erasures' | 'purposes', row: Record<string, unknown>): Promise<boolean> {
   try {
     await (db as Kysely<any>).insertInto(table).values(row).execute();
     return true;

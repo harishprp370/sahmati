@@ -37,8 +37,10 @@ export const sahmati = createSahmati({
   },
 });
 
-await sahmati.migrate(); // creates tables if missing and syncs purposes; safe on every deploy
+await sahmati.migrate(); // creates or upgrades tables and syncs purposes; safe on every deploy
 ```
+
+`migrate()` records the schema it has applied in `sahmati_schema_version` and runs only the numbered steps an install has not had yet, so a database created by any earlier version is upgraded in place. Several servers can run it at once (it takes a database lock on Postgres and MySQL).
 
 The config is checked at start-up. For example, a response time over 90 days (Rule 14) or a log hold under a year (Rule 8(3)) stops the app with an `INVALID_CONFIG` error. All settings and their defaults are in [spec/config.md](../../spec/config.md).
 
@@ -111,6 +113,19 @@ sahmati.personalData.register('users', {
 Erasure runs each source in turn, outside any transaction, and saves each one's result on the request (`request.progress`). If one throws, `complete()` rethrows, the request stays `in_progress` and the person stays restricted. Call `complete()` again (from a retry job, say) and only the failed sources run. Each item is erased once and recorded in `sahmati_erasures`, so later retention runs never erase or report it twice. Use `sahmati.personalData.onBeforeErase()` to note what processors need to find the person; it runs once, before the first erasure.
 
 Request types are `access`, `correction`, `completion`, `update`, `erasure`, `grievance` and `nomination`. Access and erasure are carried out by `complete()`. For the other types, make the change in your app first, then call `complete()`.
+
+### Encryption keys
+
+Access exports and other request responses are encrypted with AES-256-GCM when `encryptionKey` is set. Use 32 random bytes (`openssl rand -base64 32`, as a string, or a `Buffer`); the AES key is derived from it with HKDF-SHA256. Each stored value names the key that wrote it.
+
+To change the key, keep the old one readable, then re-encrypt:
+
+```ts
+createSahmati({ db, config, encryptionKey: process.env.SAHMATI_KEY, previousEncryptionKeys: [process.env.SAHMATI_OLD_KEY!] });
+const { reencrypted, unreadable } = await sahmati.requests.reencrypt(); // safe to repeat; also encrypts responses stored before a key was set
+```
+
+Once `reencrypt()` reports `unreadable: 0`, remove the old key. A response no configured key can open does not break anything: `find()` returns `{ contact, unreadable: true, export: 'unreadable' }`, lists show `export_state: 'unreadable'`, and erasure still overwrites it. Lists (`forPrincipal()`, `GET /`) never decrypt access exports: their `response` is null and `export_state` (`available`, `erased`, `unreadable`) says what `find()` will return.
 
 ## Logs and holds
 

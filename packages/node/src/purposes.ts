@@ -1,5 +1,5 @@
 import type { PurposeConfig } from './config.js';
-import { type Context, stamps } from './context.js';
+import { type Context, insertOnce, stamps } from './context.js';
 import { ErrorCode, SahmatiError } from './errors.js';
 import { iso, json } from './support.js';
 
@@ -65,8 +65,9 @@ export class Purposes {
         updated_at: iso(this.ctx.clock.now()),
       };
       const existing = await db.selectFrom('purposes').select('id').where('key', '=', key).executeTakeFirst();
-      if (existing) await db.updateTable('purposes').set(values).where('id', '=', existing.id).execute();
-      else await db.insertInto('purposes').values({ ...stamps(this.ctx), key, ...values }).execute();
+      // Another process may insert the same key between the read and the insert: then update.
+      if (!existing && await insertOnce(db, 'purposes', { ...stamps(this.ctx), key, ...values })) continue;
+      await db.updateTable('purposes').set(values).where('key', '=', key).execute();
     }
     if (keys.length) {
       await db.updateTable('purposes').set({ active: 0 }).where('key', 'not in', keys).execute();

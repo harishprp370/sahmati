@@ -59,7 +59,7 @@ describe('core', () => {
     const done = await s.requests.complete(access.id);
     expect(done.response?.export.personal_data.profile.email).toBe('u7@example.test');
     const raw = await db.selectFrom('sahmati_data_requests').select('response').where('id', '=', access.id).executeTakeFirst();
-    expect(raw!.response).toMatch(/^enc:v1:/);
+    expect(raw!.response).toMatch(/^enc:v2:/);
     expect(raw!.response).not.toContain('u7@example.test');
 
     const erasure = await s.requests.open({ id: 7 }, 'erasure', 'session');
@@ -162,6 +162,7 @@ describe('column sizes (exercised on MySQL and Postgres in CI)', () => {
   it.runIf(process.env.SAHMATI_TEST_DB === 'mysql')('migrate() widens 0.1.0 text columns to longtext on MySQL', async () => {
     const { s, db } = await setup();
     await sql`alter table sahmati_data_requests modify response text, modify progress text`.execute(db);
+    await db.deleteFrom('sahmati_schema_version').execute();   // as installed before schema versions
     await s.migrate();
     const { rows } = await sql<{ name: string; type: string }>`select column_name as name, data_type as type from information_schema.columns
       where table_schema = database() and table_name = 'sahmati_data_requests' and column_name in ('response', 'progress')`.execute(db);

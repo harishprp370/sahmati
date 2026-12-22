@@ -3,7 +3,7 @@ import { assertValidConfig, type DeepPartial, resolveConfig, type SahmatiConfig,
 import type { Context } from './context.js';
 import { Breaches } from './breaches.js';
 import { Consents } from './consents.js';
-import { Cipher } from './crypto.js';
+import { Cipher, type EncryptionKey } from './crypto.js';
 import { migrate } from './db/migrate.js';
 import { TablePrefixPlugin } from './db/prefix.js';
 import type { SahmatiDatabase } from './db/schema.js';
@@ -27,9 +27,15 @@ export interface SahmatiOptions {
   config: DeepPartial<SahmatiConfig>;
   /**
    * Secret used to encrypt access-request exports at rest (AES-256-GCM).
-   * Strongly recommended in production; without it exports are stored as plain JSON.
+   * Strongly recommended in production; without it exports are stored as plain JSON. Use 32
+   * random bytes (`openssl rand -base64 32`); the AES key is derived from it with HKDF-SHA256.
    */
-  encryptionKey?: string;
+  encryptionKey?: EncryptionKey;
+  /**
+   * Keys used before `encryptionKey`, still accepted for reading. After a key change, keep the
+   * old key here and run `requests.reencrypt()`; remove it once that reports nothing unreadable.
+   */
+  previousEncryptionKeys?: EncryptionKey[];
   /** For tests and jobs: control "now". */
   clock?: Clock;
   /** Skip config validation at start-up (not recommended). */
@@ -75,7 +81,7 @@ export class Sahmati {
     this.consents = new Consents(this.ctx, this.purposes, this.notices, this.principals, this.holds);
     this.personalData = new PersonalData(this.ctx, this.holds);
     this.requests = new Requests(this.ctx, this.principals, this.personalData, this.holds, this.logs, this.consents, this.purposes,
-      options.encryptionKey ? new Cipher(options.encryptionKey) : null);
+      options.encryptionKey ? new Cipher(options.encryptionKey, options.previousEncryptionKeys ?? []) : null);
     this.breaches = new Breaches(this.ctx);
     this.retention = new Retention(this.ctx, this.principals, this.personalData, this.holds, this.purposes);
   }

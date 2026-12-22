@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { type CreateTableBuilder, type Kysely, sql } from 'kysely';
 import type { SahmatiDatabase } from './schema.js';
 import { ulid } from '../support.js';
+import { isDuplicate } from '../context.js';
 
 type Builder = CreateTableBuilder<string, never>;
 const TS = 'varchar(30)';
@@ -16,17 +17,63 @@ function principal(t: Builder): Builder {
   return t.addColumn('principal_type', 'varchar(191)', (c) => c.notNull()).addColumn('principal_id', 'varchar(191)', (c) => c.notNull());
 }
 
+/** The schema this version of Sahmati expects: the number of the last step below. */
+export const SCHEMA_VERSION = 5;
+
+interface Step {
+  version: number;
+  run: (m: Migration) => Promise<void>;
+}
+
+interface Migration {
+  db: Kysely<any>;
+  prefix: string;
+  mysql: boolean;
+  index: (name: string, tableName: string, cols: string[], unique?: boolean) => Promise<void>;
+}
+
 /**
- * Creates Sahmati's tables if they don't exist. Safe to run on every deploy.
+ * Numbered schema steps. Each is idempotent: an install from before `schema_version` existed
+ * (0.1.0, or one upgraded by later ad hoc steps) starts at 0 and runs them all, and a step
+ * interrupted part-way can run again. Never edit a released step; add a new one.
+ */
+const STEPS: Step[] = [
+  { version: 1, run: createTables },
+  // 0.1.0 tables lack these columns.
+  { version: 2, run: async ({ db }) => {
+    await addMissing(db, 'principal_states', [['inactivity_erased_at', TS], ['erasure_generation', 'integer']]);
+    await addMissing(db, 'erasures', [['generation', 'integer']]);
+    await addMissing(db, 'holds', [['resource', 'text'], ['resource_hash', 'varchar(64)']]);
+    await addMissing(db, 'data_requests', [['progress', 'text']]);   // widened on MySQL by step 5
+  } },
+  // 0.1.0 kept one Rule 8(3) hold per person with a JSON scope: one row per resource now.
+  { version: 3, run: async (m) => {
+    await splitHolds(m.db);
+    await m.index('holds_resource', 'holds', ['principal_type', 'principal_id', 'resource_hash'], true);
+  } },
+  // Erase-once is per erasure (H-6): 0.1.0 had a unique key without the generation.
+  { version: 4, run: async (m) => {
+    await dropIndex(m.db, m.mysql, m.prefix, 'erasures_once', 'erasures');
+    await m.index('erasures_generation', 'erasures', ['principal_type', 'principal_id', 'generation', 'resource_hash'], true);
+    await m.index('erasures_request', 'erasures', ['request_id']);
+  } },
+  // MySQL `text` stops at 64 KB; access exports and erasure progress can be larger.
+  { version: 5, run: async (m) => {
+    if (m.mysql) await widenToLongtext(m.db, m.prefix, 'data_requests', ['response', 'progress']);
+  } },
+];
+
+/**
+ * Brings Sahmati's tables to SCHEMA_VERSION, running only the steps not yet recorded in
+ * `schema_version`. Safe to run on every deploy and from several processes at once.
  * Prefer running it from your own migration tool: `await sahmati.migrate()`.
  */
 export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Promise<void> {
   const any = db as unknown as Kysely<any>;
-  const table = (name: string) => any.schema.createTable(name).ifNotExists() as unknown as Builder;
   // MySQL has no CREATE INDEX IF NOT EXISTS: create it and ignore "duplicate key name" there.
   const mysql = /mysql/i.test(db.getExecutor().adapter.constructor.name);
-  const index = async (name: string, tableName: string, cols: string[], unique = false) => {
-    let b = any.schema.createIndex(`${prefix}${name}`).on(tableName).columns(cols);
+  const index = (on: Kysely<any>) => async (name: string, tableName: string, cols: string[], unique = false) => {
+    let b = on.schema.createIndex(`${prefix}${name}`).on(tableName).columns(cols);
     if (!mysql) b = b.ifNotExists();
     if (unique) b = b.unique();
     try {
@@ -35,10 +82,53 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
       if (!(mysql && (error as { errno?: number }).errno === 1061)) throw error;   // ER_DUP_KEYNAME
     }
   };
-  const text = 'text';
-  // MySQL `text` stops at 64 KB; access exports and erasure progress can be larger.
-  const large = mysql ? sql`longtext` : 'text';
 
+  // One process at a time on Postgres and MySQL (a session lock on one pooled connection);
+  // SQLite has a single writer. Steps are idempotent either way.
+  const postgres = /postgres/i.test(db.getExecutor().adapter.constructor.name);
+  await any.connection().execute(async (conn) => {
+    const lock = `${prefix}migrate`;
+    if (postgres) await sql`select pg_advisory_lock(hashtext(${lock}))`.execute(conn);
+    if (mysql) await sql`select get_lock(${lock}, 300)`.execute(conn);
+    try {
+      const current = await schemaVersion(conn);
+      for (const step of STEPS) {
+        if (step.version <= current) continue;
+        await step.run({ db: conn, prefix, mysql, index: index(conn) });
+        // Never moves backwards if another process got further first.
+        await conn.updateTable('schema_version').set({ version: step.version, updated_at: new Date().toISOString() })
+          .where('id', '=', 'sahmati').where('version', '<', step.version).execute();
+      }
+    } finally {
+      if (postgres) await sql`select pg_advisory_unlock(hashtext(${lock}))`.execute(conn);
+      if (mysql) await sql`select release_lock(${lock})`.execute(conn);
+    }
+  });
+}
+
+/** The recorded schema version, creating the record (at 0) if there is none. */
+async function schemaVersion(db: Kysely<any>): Promise<number> {
+  await db.schema.createTable('schema_version').ifNotExists()
+    .addColumn('id', 'varchar(32)', (c) => c.primaryKey())
+    .addColumn('version', 'integer', (c) => c.notNull())
+    .addColumn('updated_at', TS, (c) => c.notNull())
+    .execute();
+  const read = async () => (await db.selectFrom('schema_version').select('version').where('id', '=', 'sahmati').executeTakeFirst())?.version;
+  const found = await read();
+  if (found !== undefined) return Number(found);
+  try {
+    await db.insertInto('schema_version').values({ id: 'sahmati', version: 0, updated_at: new Date().toISOString() }).execute();
+  } catch (error) {
+    if (!isDuplicate(error)) throw error;   // another process created it
+  }
+  return Number((await read()) ?? 0);
+}
+
+/** Version 1: every table and plain index, in its current shape, if missing. */
+async function createTables({ db: any, mysql, index }: Migration): Promise<void> {
+  const table = (name: string) => any.schema.createTable(name).ifNotExists() as unknown as Builder;
+  const text = 'text';
+  const large = mysql ? sql`longtext` : 'text';
   await base(table('purposes'))
     .addColumn('key', 'varchar(191)', (c) => c.notNull().unique())
     .addColumn('name', 'varchar(255)', (c) => c.notNull())
@@ -89,7 +179,6 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('inactivity_erased_at', TS)
     .addColumn('erasure_generation', 'integer', (c) => c.notNull().defaultTo(0))
     .execute();
-  await addMissing(any, 'principal_states', [['inactivity_erased_at', TS], ['erasure_generation', 'integer']]);
   await index('principal_states_ref', 'principal_states', ['principal_type', 'principal_id'], true);
 
   await principal(base(table('guardians')))
@@ -123,7 +212,6 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('overdue_notified_at', TS)
     .addColumn('completed_at', TS)
     .execute();
-  if (mysql) await widenToLongtext(any, prefix, 'data_requests', ['response', 'progress']);
   await index('data_requests_ref', 'data_requests', ['principal_type', 'principal_id']);
   await index('data_requests_due', 'data_requests', ['status', 'due_at']);
 
@@ -136,8 +224,6 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('resource_hash', 'varchar(64)')
     .execute();
   await index('holds_ref', 'holds', ['principal_type', 'principal_id']);
-  await upgradeHolds(any, prefix);
-  await index('holds_resource', 'holds', ['principal_type', 'principal_id', 'resource_hash'], true);
 
   await principal(base(table('processing_logs')))
     .addColumn('actor', 'varchar(191)')
@@ -205,12 +291,6 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('erased_at', TS, (c) => c.notNull())
     .addColumn('generation', 'integer', (c) => c.notNull().defaultTo(0))
     .execute();
-  await addMissing(any, 'erasures', [['generation', 'integer']]);
-  // Erase-once is per erasure (H-6): a later erasure may erase a resource again. 0.1.0 had a
-  // unique key without the generation; drop it.
-  await dropIndex(any, mysql, prefix, 'erasures_once', 'erasures');
-  await index('erasures_generation', 'erasures', ['principal_type', 'principal_id', 'generation', 'resource_hash'], true);
-  await index('erasures_request', 'erasures', ['request_id']);
 
   await base(table('markers'))
     .addColumn('key', 'varchar(191)', (c) => c.notNull().unique())
@@ -257,19 +337,8 @@ async function dropIndex(db: Kysely<any>, mysql: boolean, prefix: string, name: 
   }
 }
 
-/**
- * 0.1.0 kept one Rule 8(3) hold per person with a growing JSON scope. Add holds.resource if it
- * is missing and split each such hold into one row per resource. Runs once: split rows have a
- * resource, so later runs find nothing to do.
- */
-async function upgradeHolds(db: Kysely<any>, prefix: string): Promise<void> {
-  const tables = await db.introspection.getTables();
-  const holds = tables.find((t) => t.name === `${prefix}holds`);
-  if (holds && !holds.columns.some((c) => c.name === 'resource_hash')) {
-    await db.schema.alterTable('holds').addColumn('resource', 'text').execute();
-    await db.schema.alterTable('holds').addColumn('resource_hash', 'varchar(64)').execute();
-  }
-
+/** Split each 0.1.0 JSON-scope Rule 8(3) hold into one row per resource (split rows have a resource). */
+async function splitHolds(db: Kysely<any>): Promise<void> {
   let after = '';
   for (;;) {
     const batch = await db.selectFrom('holds').selectAll().where('kind', '=', 'rule_8_3').where('resource_hash', 'is', null)

@@ -34,9 +34,14 @@ export type DataRequest = Omit<Selectable<T.DataRequestTable>, 'details' | 'resp
   response: Record<string, any> | null;
   /** Erasure progress per source (R-3). */
   progress: { sources: Record<string, { status: 'done' | 'failed'; error?: string; at: string }> } | null;
+  /**
+   * Access requests: the stored export is `available`, was `erased`, or is `unreadable` (written
+   * with an encryption key that is no longer configured). Null for other requests or no export.
+   */
+  export_state: 'available' | 'erased' | 'unreadable' | null;
 };
 export const dataRequest = (r: Selectable<T.DataRequestTable>): DataRequest =>
-  dates({ ...r, details: parseJson(r.details, null), response: parseJson(r.response, null), progress: parseJson(r.progress, null) },
+  dates({ ...r, details: parseJson(r.details, null), response: parseJson(r.response, null), progress: parseJson(r.progress, null), export_state: null },
     [...BASE, 'due_at', 'overdue_notified_at', 'completed_at']);
 
 export type Hold = Omit<Selectable<T.HoldTable>, 'scope'> & { scope: string[] | null };

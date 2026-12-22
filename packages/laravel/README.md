@@ -243,6 +243,8 @@ Sahmati::requests()->reject($req, 'frivolous', 'Reason shown to the person');   
 
 Erasure **restricts** the person straight away. Rejecting it lifts the restriction; nothing is erased unless the request is completed. A purpose can keep running during a restriction if a hold names it: `Sahmati::holds()->add($user, 'legal', 'GST Act s.36', $until, ['purpose:billing'])`. Anything under a hold is kept, and the retention job erases it once the hold ends.
 
+**Encryption keys:** request responses (access exports), erasure progress and processor notifications use Laravel's encrypted casts, so they are encrypted with `APP_KEY`. To rotate it, put the old key in `APP_PREVIOUS_KEYS` (comma-separated) and set the new `APP_KEY`: Laravel reads with either and writes with the new one. Stored values are not rewritten until they are saved again, so keep the old key there while old requests matter. If a key is lost anyway, the request list, admin screens and erasure keep working: an unreadable `response` or `progress` reads as `['unreadable' => true]` (plus `'export' => 'unreadable'` on access requests), and erasure overwrites old exports without reading them. Fields of your own models marked `encrypt` are ordinary Laravel encrypted casts and still need the key.
+
 **Identity:** you check who is asking. Sahmati records the method you used.
 
 ## Logs and holds

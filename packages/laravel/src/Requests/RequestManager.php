@@ -365,7 +365,7 @@ class RequestManager
     private function wipeExports(PrincipalRef $ref): void
     {
         DataRequest::query()->where($ref->columns())->where('type', 'access')->whereNotNull('response')
-            ->get()->each(fn (DataRequest $r) => $r->update(['response' => ['contact' => $r->response['contact'] ?? null, 'export' => 'erased']]));
+            ->get()->each(fn (DataRequest $r) => $r->update(['response' => $this->withContact(['export' => 'erased'])]));
     }
 
     private function addNominee(PrincipalRef $ref, array $details): void

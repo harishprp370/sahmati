@@ -10,5 +10,6 @@ export type { BreachInput } from './breaches.js';
 export type { HoldKind } from './holds.js';
 export type { LogAction } from './logs.js';
 export type * from './records.js';
-export { migrate } from './db/migrate.js';
+export { migrate, SCHEMA_VERSION } from './db/migrate.js';
+export type { EncryptionKey } from './crypto.js';
 export type { SahmatiDatabase } from './db/schema.js';

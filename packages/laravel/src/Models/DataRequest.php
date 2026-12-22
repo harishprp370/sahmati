@@ -3,6 +3,7 @@
 namespace Sahmati\Laravel\Models;
 
 use Carbon\CarbonInterface;
+use Illuminate\Contracts\Encryption\DecryptException;
 
 /**
  * @property string $principal_type
@@ -38,6 +39,20 @@ class DataRequest extends Model
         'overdue_notified_at' => 'datetime',
         'completed_at' => 'datetime',
     ];
+
+    /**
+     * A value encrypted with a key that is neither APP_KEY nor in APP_PREVIOUS_KEYS reads as
+     * `['unreadable' => true]` (plus `'export' => 'unreadable'` on access requests) instead of
+     * throwing, so lists, the privacy centre and erasure keep working after a key change.
+     */
+    public function fromEncryptedString($value)
+    {
+        try {
+            return parent::fromEncryptedString($value);
+        } catch (DecryptException) {
+            return json_encode(['unreadable' => true] + ($this->type === 'access' ? ['export' => 'unreadable'] : []));
+        }
+    }
 
     public function isClosed(): bool
     {

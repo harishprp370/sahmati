@@ -40,6 +40,7 @@ describe('review 1.5', () => {
       principal_type: 'user', principal_id: '9', kind: 'rule_8_3', law_ref: 'DPDP Rules 2025, rule 8(3)',
       scope: JSON.stringify(['a/1', 'a/2', 'a/3']), until: '2028-06-01T10:00:00Z',
     }).execute();
+    await db.deleteFrom('sahmati_schema_version').execute();   // as installed before schema versions
     await s.migrate();
     await s.migrate();   // idempotent
     const rows = await db.selectFrom('sahmati_holds').selectAll().where('principal_id', '=', '9').orderBy('resource').execute();

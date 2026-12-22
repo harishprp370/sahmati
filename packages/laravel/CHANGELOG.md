@@ -8,6 +8,7 @@ All notable changes to `sahmati/laravel`. This project follows [Semantic Version
 Run `php artisan sahmati:install` (or `vendor:publish --tag=sahmati-migrations`) and `php artisan migrate`. The new migration `update_sahmati_tables_0_2` only adds columns and indexes, and splits existing Rule 8(3) holds into one row per resource.
 
 ### Fixed
+- After an `APP_KEY` change without the old key in `APP_PREVIOUS_KEYS`, the privacy centre's request list, the admin screens and erasure (wiping earlier exports) threw `DecryptException`. A request `response` or `progress` that cannot be decrypted now reads as `['unreadable' => true]` (plus `'export' => 'unreadable'` on access requests), and erasure overwrites old exports without reading them. Key rotation is documented in the README.
 - The tables migration failed on MySQL: two default index names (`erasures`, `processor_notifications`) were over MySQL's 64-character limit. Principal and erasure indexes now have explicit short names. On SQLite or Postgres, an existing 0.1.0 install keeps its old index names and works as before.
 - Tests now run on MySQL 8.4 and Postgres 17 in CI, as well as SQLite.
 

@@ -154,7 +154,7 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
   const summary = (r: DataRequest) => ({
     id: r.id, type: r.type, status: r.status, created_at: r.created_at, due_at: r.due_at, completed_at: r.completed_at,
     rejected_reason: r.rejected_reason,
-    downloadable: r.type === 'access' && r.status === 'completed' && typeof r.response?.export === 'object' && r.response?.export !== null,
+    downloadable: r.type === 'access' && r.status === 'completed' && r.export_state === 'available',
   });
 
   const overview = async (ref: PrincipalRef) => {
@@ -272,7 +272,8 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
     const own = (await sahmati.requests.forPrincipal(ref)).find((r) => r.id === String(req.params.id));
     if (!own) return void res.status(404).json({ error: 'NOT_FOUND' });
     const closed = own.status === 'completed' || own.status === 'rejected';
-    res.json({ ...summary(own), response: closed ? own.response : null });
+    const full = closed ? await sahmati.requests.find(own.id) : own;   // lists leave exports encrypted
+    res.json({ ...summary(full), response: closed ? full.response : null });
   }));
 
   return router;

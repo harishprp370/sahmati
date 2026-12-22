@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Node review, 1.4 (encryption keys) and schema versions
+
+- Encrypted values are written as `enc:v2:<key id>:...` with a key derived by HKDF-SHA256 (was `sha256(secret)`). `enc:v1:` values from earlier versions are still read. `encryptionKey` may be a string or raw bytes.
+- New `previousEncryptionKeys`: old keys still accepted for reading. New `requests.reencrypt()` rewrites stored responses with the current key (and encrypts ones stored before a key was set), in batches, and reports what it could not read.
+- Fixed: after a key change, or with the key removed, `requests.forPrincipal()` and `GET /` returned 500, and erasure failed in `wipeExports()` on every retry. An undecryptable response now reads as `{ contact, unreadable: true, export: 'unreadable' }`, and erasure overwrites old exports without decrypting them. The erased-export marker holds no personal data and is stored unencrypted.
+- Changed: `requests.forPrincipal()` no longer decrypts access exports. Their `response` is null; the new `export_state` field (`available`, `erased`, `unreadable`, or null) says what `requests.find()` returns. `GET /requests/:id` reads the full request.
+- `migrate()` now keeps a `sahmati_schema_version` record and runs numbered, idempotent steps, replacing "create what is missing" plus ad hoc upgrades. Any earlier install (0.1.0 tables, or ones upgraded by the steps below) starts at 0 and is brought up to date; later releases add steps. It holds a database lock while it runs on Postgres and MySQL. `SCHEMA_VERSION` is exported. Tested from a 0.1.0-shaped database on SQLite, MySQL and Postgres.
+- Fixed: a 0.1.0 database never got `data_requests.progress`, so the first erasure after upgrading failed.
+- Fixed: two processes running `migrate()` at once could both insert the same purpose and fail on its unique key.
+
 ### Node review, 1.10 and packaging
 
 - Supported databases are PostgreSQL, MySQL and SQLite; SQL Server is no longer claimed (its DDL and `limit` are not valid T-SQL).

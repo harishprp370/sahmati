@@ -1,6 +1,6 @@
 import { type Context, type Db, stamps } from './context.js';
 import type { Consents } from './consents.js';
-import type { Cipher } from './crypto.js';
+import { Cipher } from './crypto.js';
 import { ErrorCode, SahmatiError } from './errors.js';
 import type { Holds } from './holds.js';
 import type { Logs } from './logs.js';
@@ -243,11 +243,15 @@ export class Requests {
     return this.toRecord(row);
   }
 
+  /**
+   * A person's requests, newest first. Access exports are not decrypted here: their `response`
+   * is null and `export_state` says whether one can be fetched with find().
+   */
   async forPrincipal(p: PrincipalLike): Promise<DataRequest[]> {
     const ref = principalRef(p);
     const rows = await this.ctx.db.selectFrom('data_requests').selectAll()
       .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).orderBy('id', 'desc').execute();
-    return rows.map((r) => this.toRecord(r));
+    return rows.map((r) => this.toRecord(r, false));
   }
 
   async hasOpenErasure(ref: PrincipalRef, db: Db = this.ctx.db): Promise<boolean> {
@@ -268,10 +272,46 @@ export class Requests {
     const rows = await db.selectFrom('data_requests').select(['id', 'response'])
       .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id)
       .where('type', '=', 'access').where('response', 'is not', null).execute();
+    // Overwritten without decrypting, so an export written with a key that is gone is wiped too.
+    // The marker holds no personal data and is stored plain, so lists can tell it apart.
+    const erased = JSON.stringify({ contact: this.ctx.config.contact, export: 'erased' });
     for (const r of rows) {
-      const old = this.decode(r.response);
-      await db.updateTable('data_requests').set({ response: this.encode({ contact: old?.contact ?? this.ctx.config.contact, export: 'erased' }) })
-        .where('id', '=', r.id).execute();
+      if (r.response === erased) continue;
+      await db.updateTable('data_requests').set({ response: erased }).where('id', '=', r.id).execute();
+    }
+  }
+
+  /**
+   * Re-encrypt stored responses with the current `encryptionKey` (after a key change, or to
+   * encrypt responses stored before a key was set). Run it after deploying a new key with the
+   * old one in `previousEncryptionKeys`; once it reports `unreadable: 0`, the old key can go.
+   * Works in batches and is safe to run again or alongside requests.
+   */
+  async reencrypt(batchSize = 200): Promise<{ reencrypted: number; unreadable: number }> {
+    const cipher = this.cipher;
+    if (!cipher) throw new TypeError('reencrypt() needs an encryptionKey.');
+    let reencrypted = 0;
+    let unreadable = 0;
+    let after = '';
+    for (;;) {
+      const rows = await this.ctx.db.selectFrom('data_requests').select(['id', 'response'])
+        .where('response', 'is not', null).where('id', '>', after).orderBy('id').limit(batchSize).execute();
+      if (rows.length === 0) return { reencrypted, unreadable };
+      for (const { id, response } of rows) {
+        after = id;
+        if (!response || cipher.isCurrent(response) || isErasedMarker(response)) continue;
+        let plain: string;
+        try {
+          plain = cipher.decrypt(response);
+        } catch {
+          unreadable++;
+          continue;
+        }
+        // Only if unchanged since read: a concurrent wipe or completion wins.
+        const r = await this.ctx.db.updateTable('data_requests').set({ response: cipher.encrypt(plain) })
+          .where('id', '=', id).where('response', '=', response).executeTakeFirst();
+        reencrypted += Number(r.numUpdatedRows);
+      }
     }
   }
 
@@ -280,13 +320,33 @@ export class Requests {
     return this.cipher ? this.cipher.encrypt(text) : text;
   }
 
-  private decode(value: string | null): Record<string, any> | null {
+  /** Never throws: a response no configured key can read comes back marked unreadable. */
+  private decode(value: string | null, type: string): Record<string, any> | null {
     if (!value) return null;
-    return parseJson(this.cipher ? this.cipher.decrypt(value) : value, null);
+    try {
+      if (Cipher.isEncrypted(value) && !this.cipher) throw new Error('no encryptionKey configured');
+      return parseJson(this.cipher ? this.cipher.decrypt(value) : value, null);
+    } catch {
+      const contact = this.ctx.config.contact;
+      return type === 'access' ? { contact, unreadable: true, export: 'unreadable' } : { contact, unreadable: true };
+    }
   }
 
-  private toRecord(row: Parameters<typeof dataRequest>[0]): DataRequest {
-    return dataRequest({ ...row, response: row.response ? JSON.stringify(this.decode(row.response)) : null });
+  /** `full: false` (lists) leaves access exports encrypted and says only what state they are in. */
+  private toRecord(row: Parameters<typeof dataRequest>[0], full = true): DataRequest {
+    const stored = row.response;
+    let response: Record<string, any> | null;
+    let state: DataRequest['export_state'] = null;
+    if (row.type === 'access' && stored && !full) {
+      response = null;
+      if (isErasedMarker(stored)) state = 'erased';
+      else if (Cipher.isEncrypted(stored)) state = this.cipher?.canDecrypt(stored) ? 'available' : 'unreadable';
+      else state = exportState(parseJson(stored, null));
+    } else {
+      response = this.decode(stored, row.type);
+      if (row.type === 'access' && response) state = exportState(response);
+    }
+    return { ...dataRequest({ ...row, response: response ? JSON.stringify(response) : null }), export_state: state };
   }
 
   private allProcessors(): string[] {
@@ -308,6 +368,16 @@ export class Requests {
       if (this.running.get(id) === run) this.running.delete(id);
     }
   }
+}
+
+function isErasedMarker(stored: string): boolean {
+  return !Cipher.isEncrypted(stored) && parseJson<any>(stored, null)?.export === 'erased';
+}
+
+function exportState(response: Record<string, any> | null): DataRequest['export_state'] {
+  const e = response?.export;
+  if (e === 'erased' || e === 'unreadable') return e;
+  return typeof e === 'object' && e !== null ? 'available' : null;
 }
 
 function withContact(contact: string, response: Record<string, unknown>) {
