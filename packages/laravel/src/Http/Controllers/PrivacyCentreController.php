@@ -2,6 +2,9 @@
 
 namespace Sahmati\Laravel\Http\Controllers;
 
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Str;
@@ -16,7 +19,7 @@ class PrivacyCentreController extends Controller
 {
     public function __construct(private PrivacyCentre $centre) {}
 
-    public function index(Request $request)
+    public function index(Request $request): View
     {
         $user = $request->user();
 
@@ -26,7 +29,7 @@ class PrivacyCentreController extends Controller
         ]);
     }
 
-    public function consent(Request $request, string $purpose)
+    public function consent(Request $request, string $purpose): RedirectResponse
     {
         $data = $request->validate(['action' => 'required|in:grant,withdraw']);
 
@@ -39,7 +42,7 @@ class PrivacyCentreController extends Controller
         return back()->with('sahmati.status', $data['action'] === 'grant' ? 'Consent given.' : 'Consent withdrawn.');
     }
 
-    public function storeRequest(Request $request, RequestManager $requests)
+    public function storeRequest(Request $request, RequestManager $requests): RedirectResponse
     {
         $data = $request->validate([
             'type' => 'required|string',
@@ -62,7 +65,7 @@ class PrivacyCentreController extends Controller
         return back()->with('sahmati.status', Str::ucfirst($req->type).' request received. We will respond by '.$req->due_at->toFormattedDayDateString().'.');
     }
 
-    public function download(Request $request, string $id)
+    public function download(Request $request, string $id): JsonResponse
     {
         $req = $this->centre->ownRequest($request->user(), $id);
         abort_unless($req->type === 'access' && is_array($req->response['export'] ?? null), 404);
@@ -73,7 +76,7 @@ class PrivacyCentreController extends Controller
     }
 
     /** Public: the current notice (Rule 3). */
-    public function notice(NoticeManager $notices)
+    public function notice(NoticeManager $notices): View
     {
         $keys = array_keys(config('sahmati.purposes', []));
         $notice = collect($keys)->map(fn ($k) => $notices->current($k))->filter()->sortByDesc('published_at')->first();
@@ -82,7 +85,7 @@ class PrivacyCentreController extends Controller
     }
 
     /** Cookie/tracking banner choice, for guests and signed-in people. */
-    public function banner(Request $request)
+    public function banner(Request $request): RedirectResponse
     {
         $data = $request->validate(['choice' => 'required|in:accept,reject,custom', 'purposes' => 'array']);
         $offered = $this->centre->bannerPurposes();
@@ -90,6 +93,7 @@ class PrivacyCentreController extends Controller
             'accept' => $offered,
             'reject' => [],
             'custom' => array_values(array_intersect($data['purposes'] ?? [], $offered)),
+            default => [],   // unreachable: 'choice' is validated above
         };
 
         $principal = $request->user() ?? self::visitor($request);

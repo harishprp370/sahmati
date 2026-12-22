@@ -2,6 +2,22 @@
 
 namespace Sahmati\Laravel\Models;
 
+/**
+ * @property string $principal_type
+ * @property string $principal_id
+ * @property string $type
+ * @property string $status
+ * @property string $actor
+ * @property string $identity_method
+ * @property array<string, mixed>|null $details
+ * @property \Carbon\CarbonInterface $due_at
+ * @property string|null $rejected_reason
+ * @property string|null $rejected_note
+ * @property array<string, mixed>|null $response
+ * @property array<string, mixed>|null $progress
+ * @property \Carbon\CarbonInterface|null $overdue_notified_at
+ * @property \Carbon\CarbonInterface|null $completed_at
+ */
 class DataRequest extends Model
 {
     public const TYPES = ['access', 'correction', 'completion', 'update', 'erasure', 'grievance', 'nomination'];

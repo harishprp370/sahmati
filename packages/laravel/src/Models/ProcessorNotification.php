@@ -2,6 +2,18 @@
 
 namespace Sahmati\Laravel\Models;
 
+/**
+ * @property string $principal_type
+ * @property string $principal_id
+ * @property string $processor
+ * @property string $event
+ * @property array<string, mixed> $payload
+ * @property string $channel
+ * @property string $status
+ * @property int $attempts
+ * @property string|null $last_error
+ * @property \Carbon\CarbonInterface|null $delivered_at
+ */
 class ProcessorNotification extends Model
 {
     protected string $baseTable = 'processor_notifications';

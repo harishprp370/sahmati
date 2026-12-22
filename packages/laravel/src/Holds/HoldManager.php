@@ -88,6 +88,7 @@ class HoldManager
     }
 
     /** Summary for responses: kind, law_ref, until. */
+    /** @param  Collection<int, Hold>  $holds */
     public function describe(Collection $holds): array
     {
         return $holds->map(fn (Hold $h) => [

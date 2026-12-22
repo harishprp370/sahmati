@@ -16,6 +16,6 @@ class RequestOverdue extends SahmatiEvent
 
     protected function payload(): array
     {
-        return ['request_id' => $this->request->id, 'due_at' => $this->request->due_at?->toIso8601ZuluString()];
+        return ['request_id' => $this->request->id, 'due_at' => $this->request->due_at->toIso8601ZuluString()];
     }
 }

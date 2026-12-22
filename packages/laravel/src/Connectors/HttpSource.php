@@ -56,7 +56,7 @@ class HttpSource
         return [$resource];
     }
 
-    private function client()
+    private function client(): \Illuminate\Http\Client\PendingRequest
     {
         return Http::withHeaders($this->headers)->acceptJson()->timeout(20)->retry(2, 500, throw: false);
     }

@@ -2,6 +2,16 @@
 
 namespace Sahmati\Laravel\Models;
 
+/**
+ * @property string $principal_type
+ * @property string $principal_id
+ * @property string $kind
+ * @property string|null $law_ref
+ * @property list<string>|null $scope
+ * @property \Carbon\CarbonInterface|null $until
+ * @property string|null $resource
+ * @property string|null $resource_hash
+ */
 class Hold extends Model
 {
     public const KINDS = ['legal', 'rule_8_3', 'purpose'];
@@ -14,7 +24,11 @@ class Hold extends Model
     ];
 
     /** Active = no end date, or end date in the future (H-2). */
-    public function scopeActive($query)
+    /**
+     * @param  \Illuminate\Database\Eloquent\Builder<self>  $query
+     * @return \Illuminate\Database\Eloquent\Builder<self>
+     */
+    public function scopeActive(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
     {
         return $query->where(fn ($q) => $q->whereNull('until')->orWhere('until', '>', now()));
     }

@@ -7,6 +7,10 @@ use Illuminate\Database\Eloquent\Model as Eloquent;
 
 /**
  * Base for Sahmati models: ULID keys, configurable table prefix.
+ *
+ * @property string $id
+ * @property \Carbon\CarbonInterface|null $created_at
+ * @property \Carbon\CarbonInterface|null $updated_at
  */
 abstract class Model extends Eloquent
 {

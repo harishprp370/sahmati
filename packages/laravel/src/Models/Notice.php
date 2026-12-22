@@ -6,6 +6,17 @@ use LogicException;
 
 /**
  * A versioned notice (Rule 3). Published notices are immutable (N-2).
+ *
+ * @property list<string> $purpose_keys
+ * @property int $version
+ * @property string $locale
+ * @property string $body
+ * @property list<string> $data_items
+ * @property string $withdraw_url
+ * @property string $rights_url
+ * @property string $complaint_info
+ * @property string $contact
+ * @property \Carbon\CarbonInterface|null $published_at
  */
 class Notice extends Model
 {

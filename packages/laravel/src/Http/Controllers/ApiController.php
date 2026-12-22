@@ -2,6 +2,7 @@
 
 namespace Sahmati\Laravel\Http\Controllers;
 
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Sahmati\Laravel\Exceptions\SahmatiException;
@@ -27,12 +28,12 @@ class ApiController extends Controller
 {
     public function __construct(private PrivacyCentre $centre) {}
 
-    public function overview(Request $request)
+    public function overview(Request $request): JsonResponse
     {
         return response()->json($this->centre->overview($request->user()));
     }
 
-    public function consent(Request $request, string $purpose)
+    public function consent(Request $request, string $purpose): JsonResponse
     {
         $data = $request->validate(['action' => 'required|in:grant,withdraw,deny']);
 
@@ -45,13 +46,13 @@ class ApiController extends Controller
         return response()->json($this->centre->overview($request->user()));
     }
 
-    public function history(Request $request)
+    public function history(Request $request): JsonResponse
     {
         return response()->json($this->centre->history($request->user())
             ->map->only(['id', 'purpose_key', 'action', 'actor', 'source', 'notice_id', 'at'])->values());
     }
 
-    public function storeRequest(Request $request, RequestManager $requests)
+    public function storeRequest(Request $request, RequestManager $requests): JsonResponse
     {
         $data = $request->validate([
             'type' => 'required|string',
@@ -71,14 +72,14 @@ class ApiController extends Controller
         return response()->json($this->centre->requestSummary($req), 201);
     }
 
-    public function showRequest(Request $request, string $id)
+    public function showRequest(Request $request, string $id): JsonResponse
     {
         $req = $this->centre->ownRequest($request->user(), $id);
 
         return response()->json($this->centre->requestSummary($req) + ['response' => $req->isClosed() ? $req->response : null]);
     }
 
-    public function notice(string $purpose, NoticeManager $notices)
+    public function notice(string $purpose, NoticeManager $notices): JsonResponse
     {
         $notice = $notices->current($purpose);
         abort_if($notice === null, 404);
@@ -86,12 +87,12 @@ class ApiController extends Controller
         return response()->json($notice->only(['id', 'version', 'locale', 'purpose_keys', 'data_items', 'body', 'published_at']));
     }
 
-    public function banner(Request $request)
+    public function banner(Request $request): JsonResponse
     {
         return response()->json($this->centre->bannerState($request->user() ?? PrivacyCentreController::visitor($request)));
     }
 
-    public function storeBanner(Request $request)
+    public function storeBanner(Request $request): JsonResponse
     {
         $data = $request->validate(['choice' => 'required|in:accept,reject,custom', 'purposes' => 'array', 'purposes.*' => 'string']);
         $offered = $this->centre->bannerPurposes();
@@ -99,6 +100,7 @@ class ApiController extends Controller
             'accept' => $offered,
             'reject' => [],
             'custom' => array_values(array_intersect($offered, $data['purposes'] ?? [])),
+            default => [],   // unreachable: 'choice' is validated above
         };
         $principal = $request->user() ?? PrivacyCentreController::visitor($request);
 

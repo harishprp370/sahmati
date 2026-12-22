@@ -101,6 +101,7 @@ class RetentionManager
             // haven't been reported yet, found in SQL, so handled ones aren't rescanned daily.
             $consents = (new Consent)->getTable();
             $markers = (new Marker)->getTable();
+            /** @var \Illuminate\Database\Connection $connection */
             $connection = Consent::query()->getConnection();
             $grammar = $connection->getQueryGrammar();
             $consentId = $grammar->wrap("{$consents}.id");
@@ -197,7 +198,7 @@ class RetentionManager
      * deadline = max(last_activity_at, rules commencement) + period, so the cut-off
      * is a plain last_activity_at <= $by - period filter in SQL.
      *
-     * @param  callable(\Illuminate\Database\Eloquent\Builder): mixed  $filter
+     * @param  callable(\Illuminate\Database\Eloquent\Builder<PrincipalState>): mixed  $filter
      * @return iterable<array{0: PrincipalState, 1: CarbonImmutable}>
      */
     private function inactiveCandidates(\DateTimeInterface $by, callable $filter): iterable

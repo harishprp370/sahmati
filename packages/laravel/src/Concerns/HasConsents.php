@@ -24,6 +24,7 @@ trait HasConsents
         return app(ConsentLedger::class)->has($this, $purpose);
     }
 
+    /** @return Collection<int, \Sahmati\Laravel\Models\Consent> */
     public function consentHistory(?string $purpose = null): Collection
     {
         return app(ConsentLedger::class)->history($this, $purpose);

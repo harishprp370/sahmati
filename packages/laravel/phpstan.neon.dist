@@ -1,0 +1,34 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+# Level 6: types on every parameter, return and property, checked calls and properties.
+# Level 7+ (union types checked strictly, mixed) would mostly flag config() and request
+# input reads, which are mixed by nature; raise it once those are narrowed.
+parameters:
+    level: 6
+    paths:
+        - src
+        - config
+        - routes
+        - tests/StaticAnalysis
+    tmpDir: build/phpstan
+    ignoreErrors:
+        # The public API takes loose arrays: principal references (['type' => .., 'id' => ..]),
+        # request details, export payloads. Spelling out every array shape is a separate job;
+        # everything else at level 6 is enforced.
+        - identifier: missingType.iterableValue
+        # config/sahmati.php is a package config file: env() is correct there (Laravel caches
+        # the merged result). Larastan only knows the app's own config directory.
+        -
+            identifier: larastan.noEnvCallsOutsideOfConfig
+            path: config/sahmati.php
+        # Package views are registered under the "sahmati::" namespace at boot, which
+        # Larastan's view-string check cannot see.
+        -
+            message: '#^Parameter \#1 \$view of function view expects view-string\|null, string given\.$#'
+            path: src/Http/Controllers/*
+        # Models registered here are checked at runtime to use HasPersonalData (model() throws
+        # otherwise), but PHPStan only sees class-string<Model>, so the trait's methods look missing.
+        -
+            identifier: method.notFound
+            path: src/PersonalData/PersonalDataRegistry.php

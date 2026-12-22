@@ -2,6 +2,16 @@
 
 namespace Sahmati\Laravel\Models;
 
+/**
+ * @property string $principal_type
+ * @property string $principal_id
+ * @property string $guardian_type
+ * @property string $guardian_id
+ * @property string $kind
+ * @property string $verification_method
+ * @property string|null $verification_ref
+ * @property \Carbon\CarbonInterface|null $verified_at
+ */
 class Guardian extends Model
 {
     public const KINDS = ['parent', 'disability_guardian'];

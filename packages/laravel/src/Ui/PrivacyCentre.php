@@ -94,7 +94,8 @@ class PrivacyCentre
         ];
     }
 
-    public function history(Eloquent|PrincipalRef|array $principal)
+    /** @return \Illuminate\Database\Eloquent\Collection<int, \Sahmati\Laravel\Models\Consent> */
+    public function history(Eloquent|PrincipalRef|array $principal): \Illuminate\Database\Eloquent\Collection
     {
         return $this->consents->history($principal);
     }
@@ -133,7 +134,8 @@ class PrivacyCentre
         return $this->requests->open($principal, $type, (string) $this->config->get('sahmati.ui.identity_method', 'session'), $details);
     }
 
-    public function requestsFor(Eloquent|PrincipalRef|array $principal)
+    /** @return \Illuminate\Database\Eloquent\Collection<int, DataRequest> */
+    public function requestsFor(Eloquent|PrincipalRef|array $principal): \Illuminate\Database\Eloquent\Collection
     {
         return DataRequest::query()->where(PrincipalRef::from($principal)->columns())->latest()->get();
     }
@@ -151,7 +153,7 @@ class PrivacyCentre
             'type' => $r->type,
             'status' => $r->status,
             'created_at' => $r->created_at?->toIso8601ZuluString(),
-            'due_at' => $r->due_at?->toIso8601ZuluString(),
+            'due_at' => $r->due_at->toIso8601ZuluString(),
             'completed_at' => $r->completed_at?->toIso8601ZuluString(),
             'rejected_reason' => $r->rejected_reason,
             'downloadable' => $r->type === 'access' && $r->status === 'completed' && is_array($r->response['export'] ?? null),

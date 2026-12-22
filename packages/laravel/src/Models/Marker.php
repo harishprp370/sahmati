@@ -2,6 +2,10 @@
 
 namespace Sahmati\Laravel\Models;
 
+/**
+ * @property string $key
+ * @property \Carbon\CarbonInterface $at
+ */
 class Marker extends Model
 {
     protected string $baseTable = 'markers';
@@ -13,7 +17,7 @@ class Marker extends Model
     /** Run $callback once per key; later calls are skipped. */
     public static function once(string $key, callable $callback): bool
     {
-        $model = new static;
+        $model = new self;
         $inserted = static::query()->insertOrIgnore([
             $model->getKeyName() => (string) \Illuminate\Support\Str::ulid(),
             'key' => $key, 'at' => now(), 'created_at' => now(), 'updated_at' => now(),

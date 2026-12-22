@@ -2,6 +2,15 @@
 
 namespace Sahmati\Laravel\Models;
 
+/**
+ * @property string $principal_type
+ * @property string $principal_id
+ * @property bool $is_child
+ * @property \Carbon\CarbonInterface|null $restricted_at
+ * @property \Carbon\CarbonInterface|null $anonymised_at
+ * @property \Carbon\CarbonInterface|null $last_activity_at
+ * @property \Carbon\CarbonInterface|null $notified_inactivity_at
+ */
 class PrincipalState extends Model
 {
     protected string $baseTable = 'principal_states';

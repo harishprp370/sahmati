@@ -28,7 +28,7 @@ class BreachManager
     public function __construct(private Config $config, private Dispatcher $events) {}
 
     /**
-     * @param  array{aware_at?: mixed, kind: string, description: string, occurred_at?: mixed, location?: string, likely_impact?: string, data_items?: list<string>, affected_count?: int}  $fields
+     * @param  array{aware_at?: mixed, kind?: string, description?: string, occurred_at?: mixed, location?: string, likely_impact?: string, data_items?: list<string>, affected_count?: int}  $fields
      */
     public function record(array $fields): Breach
     {
@@ -122,8 +122,8 @@ class BreachManager
 
         return [
             'breach_id' => $breach->id,
-            'aware_at' => $breach->aware_at?->toIso8601ZuluString(),
-            'report_due_at' => $breach->report_due_at?->toIso8601ZuluString(),
+            'aware_at' => $breach->aware_at->toIso8601ZuluString(),
+            'report_due_at' => $breach->report_due_at->toIso8601ZuluString(),
             'i_details' => [
                 'kind' => $breach->kind,
                 'description' => $breach->description,

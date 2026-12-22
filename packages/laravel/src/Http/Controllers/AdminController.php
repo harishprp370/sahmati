@@ -2,6 +2,8 @@
 
 namespace Sahmati\Laravel\Http\Controllers;
 
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Sahmati\Laravel\Breaches\BreachManager;
@@ -15,7 +17,7 @@ use Sahmati\Laravel\Support\PrincipalRef;
 /** Staff console (Route::sahmati()). Routes are behind the 'can:<admin_gate>' middleware. */
 class AdminController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request): View
     {
         $status = $request->query('status', 'open');
         $requests = DataRequest::query()
@@ -32,7 +34,7 @@ class AdminController extends Controller
         ]);
     }
 
-    public function showRequest(string $id, HoldManager $holds)
+    public function showRequest(string $id, HoldManager $holds): View
     {
         $req = DataRequest::query()->findOrFail($id);
         $ref = new PrincipalRef($req->principal_type, $req->principal_id);
@@ -45,7 +47,7 @@ class AdminController extends Controller
         ]);
     }
 
-    public function completeRequest(Request $request, string $id, RequestManager $requests)
+    public function completeRequest(Request $request, string $id, RequestManager $requests): RedirectResponse
     {
         $data = $request->validate(['message' => 'nullable|string|max:2000']);
         try {
@@ -64,7 +66,7 @@ class AdminController extends Controller
             : 'Erasure started. It finishes in the background; this page shows its progress.');
     }
 
-    public function rejectRequest(Request $request, string $id, RequestManager $requests)
+    public function rejectRequest(Request $request, string $id, RequestManager $requests): RedirectResponse
     {
         $data = $request->validate(['reason' => 'required|in:'.implode(',', DataRequest::REJECT_REASONS), 'note' => 'nullable|string|max:2000']);
         try {
@@ -76,7 +78,7 @@ class AdminController extends Controller
         return back()->with('sahmati.status', 'Request rejected. The person sees the reason.');
     }
 
-    public function breaches()
+    public function breaches(): View
     {
         return view('sahmati::admin.breaches', [
             'breaches' => Breach::query()->latest('aware_at')->paginate(25),
@@ -84,7 +86,7 @@ class AdminController extends Controller
         ]);
     }
 
-    public function storeBreach(Request $request, BreachManager $breaches)
+    public function storeBreach(Request $request, BreachManager $breaches): RedirectResponse
     {
         $data = $request->validate([
             'kind' => 'required|in:'.implode(',', Breach::KINDS),
@@ -97,14 +99,14 @@ class AdminController extends Controller
         return redirect()->route('sahmati.admin.breach', $breach->id)->with('sahmati.status', 'Breach recorded. Board report due '.$breach->report_due_at->toDayDateTimeString().' UTC.');
     }
 
-    public function showBreach(string $id, BreachManager $breaches)
+    public function showBreach(string $id, BreachManager $breaches): View
     {
         $breach = Breach::query()->findOrFail($id);
 
         return view('sahmati::admin.breach', ['breach' => $breach, 'draft' => $breaches->reportDraft($breach)]);
     }
 
-    public function updateBreach(Request $request, string $id, BreachManager $breaches)
+    public function updateBreach(Request $request, string $id, BreachManager $breaches): RedirectResponse
     {
         $breach = Breach::query()->findOrFail($id);
         $data = $request->validate([
@@ -120,6 +122,7 @@ class AdminController extends Controller
                 'extend' => $breaches->extend($breach, \Carbon\CarbonImmutable::parse($data['until'])),
                 'report' => $breaches->markReported($breach, array_filter($data)),
                 'close' => $breaches->close($breach),
+                default => throw new \InvalidArgumentException('Unknown action.'),
             };
         } catch (\InvalidArgumentException $e) {
             return back()->with('sahmati.error', $e->getMessage());
@@ -128,7 +131,7 @@ class AdminController extends Controller
         return back()->with('sahmati.status', 'Saved.');
     }
 
-    public function processors(Request $request)
+    public function processors(Request $request): View
     {
         $status = $request->query('status');
 
@@ -142,7 +145,7 @@ class AdminController extends Controller
         ]);
     }
 
-    public function retryProcessors(\Sahmati\Laravel\Processors\ProcessorNotifier $notifier)
+    public function retryProcessors(\Sahmati\Laravel\Processors\ProcessorNotifier $notifier): RedirectResponse
     {
         return back()->with('sahmati.status', $notifier->retryFailed().' notification(s) queued again.');
     }

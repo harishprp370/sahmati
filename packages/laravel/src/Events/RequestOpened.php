@@ -16,6 +16,6 @@ class RequestOpened extends SahmatiEvent
 
     protected function payload(): array
     {
-        return ['request_id' => $this->request->id, 'type' => $this->request->type, 'due_at' => $this->request->due_at?->toIso8601ZuluString()];
+        return ['request_id' => $this->request->id, 'type' => $this->request->type, 'due_at' => $this->request->due_at->toIso8601ZuluString()];
     }
 }

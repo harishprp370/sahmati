@@ -144,7 +144,8 @@ class ConsentLedger
     }
 
     /** All records for one person, oldest first (proof under s.6(10)). */
-    public function history(Eloquent|PrincipalRef|array $principal, ?string $purpose = null)
+    /** @return \Illuminate\Database\Eloquent\Collection<int, Consent> */
+    public function history(Eloquent|PrincipalRef|array $principal, ?string $purpose = null): \Illuminate\Database\Eloquent\Collection
     {
         return Consent::query()
             ->where(PrincipalRef::from($principal)->columns())

@@ -79,7 +79,8 @@ class ProcessingLogger
         return $sharing;
     }
 
-    public function sharingFor(Eloquent|PrincipalRef|array $principal)
+    /** @return \Illuminate\Database\Eloquent\Collection<int, SharingLog> */
+    public function sharingFor(Eloquent|PrincipalRef|array $principal): \Illuminate\Database\Eloquent\Collection
     {
         return SharingLog::query()->where(PrincipalRef::from($principal)->columns())->orderBy('at')->get();
     }

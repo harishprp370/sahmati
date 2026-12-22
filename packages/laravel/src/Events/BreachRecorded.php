@@ -15,6 +15,6 @@ class BreachRecorded extends SahmatiEvent
 
     protected function payload(): array
     {
-        return ['breach_id' => $this->breach->id, 'report_due_at' => $this->breach->report_due_at?->toIso8601ZuluString()];
+        return ['breach_id' => $this->breach->id, 'report_due_at' => $this->breach->report_due_at->toIso8601ZuluString()];
     }
 }
