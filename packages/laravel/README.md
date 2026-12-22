@@ -1,5 +1,7 @@
 # sahmati/laravel
 
+> This is the Laravel package of [Sahmati](https://github.com/harishprp370/sahmati). Its code, issues and pull requests live in that repository; `harishprp370/sahmati-laravel` is a read-only copy published for Packagist.
+
 DPDP Act building blocks for Laravel. Consent, notices, rights requests, logs, retention and breach records run **inside your app** and are stored in your own database.
 
 > **Status: 0.x, early.** The API may change before 1.0. Most DPDP Rules apply from **13 May 2027**.

@@ -1,0 +1,25 @@
+name: Read-only mirror
+
+# This folder becomes the root of the read-only mirror (sahmati-laravel), where this workflow
+# closes pull requests: the code lives in the main repository. It does not run in the main
+# repository (GitHub only reads the top-level .github folder). No code from the pull request
+# is checked out or run.
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Point to the main repository and close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr close "$NUMBER" --repo "$REPO" --comment "Thanks! This repository is a read-only copy of \`packages/laravel\`, published for Packagist. Please open your pull request at https://github.com/harishprp370/sahmati instead; changes there are copied here on release."

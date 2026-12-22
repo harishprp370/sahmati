@@ -1,0 +1,18 @@
+# Every change needs a review from a maintainer (the main branch ruleset requires code owner review).
+# Later rules win; the stricter areas below are listed so new maintainers can be added per area.
+*                                   @harishprp370
+
+# What runs in CI and publishes releases: never merge without a careful read.
+/.github/                           @harishprp370
+/RELEASING.md                       @harishprp370
+
+# The spec decides behaviour in every package.
+/spec/                              @harishprp370
+
+# Schema changes reach every user's database.
+/packages/laravel/database/         @harishprp370
+/packages/node/src/db/              @harishprp370
+
+# Package metadata (names, versions, dependencies, scripts that run on install).
+/packages/*/package.json            @harishprp370
+/packages/laravel/composer.json     @harishprp370

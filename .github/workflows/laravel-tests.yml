@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]
     paths: ['packages/laravel/**', 'spec/**', '.github/workflows/laravel-tests.yml']
-  pull_request:
-    paths: ['packages/laravel/**', 'spec/**', '.github/workflows/laravel-tests.yml']
+  pull_request:   # no path filter: the required '... passed' checks must report on every PR
   # Weekly, so a new Laravel, PHP or dependency release that breaks the package shows up.
   schedule:
     - cron: '17 3 * * 1'
@@ -39,9 +38,11 @@ jobs:
       run:
         working-directory: packages/laravel
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: ${{ matrix.php }}
           extensions: mbstring, pdo_sqlite, sqlite3, intl
@@ -79,8 +80,10 @@ jobs:
       run:
         working-directory: packages/laravel
     steps:
-      - uses: actions/checkout@v5
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.4'
           extensions: mbstring, pdo_sqlite, sqlite3, intl
@@ -100,8 +103,10 @@ jobs:
       run:
         working-directory: packages/laravel
     steps:
-      - uses: actions/checkout@v5
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.2'
           extensions: mbstring, pdo_sqlite, sqlite3, intl
@@ -157,8 +162,10 @@ jobs:
       run:
         working-directory: packages/laravel
     steps:
-      - uses: actions/checkout@v5
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.4'
           extensions: mbstring, pdo_sqlite, pdo_mysql, pdo_pgsql, intl
@@ -183,3 +190,16 @@ jobs:
                   msg = (case.get('name', '') + ': ' + (f.text or f.get('message', '')))[:1800]
                   print('::error::' + msg.replace('%', '%25').replace('\r', '').replace('\n', '%0A'))
           PY
+
+  # The one check branch rules require for this workflow (matrix job names change; this doesn't).
+  passed:
+    name: Laravel passed
+    if: always()
+    needs: [test, quality, lowest, databases]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All jobs succeeded
+        run: |
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then
+            echo "::error::A job in this workflow failed or was cancelled."; exit 1
+          fi

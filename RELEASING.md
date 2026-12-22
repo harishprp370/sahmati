@@ -11,7 +11,7 @@ Packagist reads `composer.json` from a repository root, so `packages/laravel` is
 1. Create an empty GitHub repo for the mirror, e.g. `harishprp370/sahmati-laravel`, with description "Read-only mirror of packages/laravel. Issues and PRs go to harishprp370/sahmati."
 2. Create a **fine-grained token** with only **Contents: read and write** on that mirror repo.
 3. In **this** repo → Settings → Secrets and variables → Actions:
-   - secret `SPLIT_TOKEN` = the token
+   - secret `SPLIT_TOKEN` = the token, as an **environment** secret of `mirror` and `release` (see `.github/SETUP.md`)
    - variable `LARAVEL_SPLIT_REPO` = `harishprp370/sahmati-laravel`
 4. Push to `main` (or run the workflow by hand) and check the mirror has the package files at its root.
 5. Sign in to packagist.org with GitHub → **Submit** → the mirror's URL. The name comes from `composer.json`: `sahmati/laravel`.
@@ -44,7 +44,7 @@ Packagist reads `composer.json` from a repository root, so `packages/laravel` is
 ### One-time setup
 
 1. Create the `sahmati` organisation (scope) on npmjs.com, or check you own it.
-2. Create an npm **granular access token** with read and write on the `@sahmati` scope (or an automation token), and add it in this repo → Settings → Secrets and variables → Actions as secret `NPM_TOKEN`. Without it the publish job logs a notice and skips.
+2. Create an npm **granular access token** with read and write on the `@sahmati` scope (or an automation token), and add it as the secret `NPM_TOKEN` of the `release` environment (Settings → Environments → release; see `.github/SETUP.md`). Without it the publish job logs a notice and skips.
 
 ### Each release
 
@@ -66,3 +66,7 @@ Release `@sahmati/node` before a `@sahmati/widgets` or `@sahmati/next` release t
 - [ ] The names `@sahmati/node`, `@sahmati/widgets` and `@sahmati/next` are free (or the scope is yours).
 - [ ] `npm pack --dry-run` lists only `dist`, `README.md`, `CHANGELOG.md`, `LICENSE` and `package.json`.
 - [ ] README examples run as written.
+
+## Approving a release
+
+Every release tag waits for approval: open the run in Actions, **Review deployments**, tick `release`, **Approve and deploy**. Nothing is published before that. Only admins can push release tags (tag ruleset in `.github/SETUP.md`).

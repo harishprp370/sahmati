@@ -3,9 +3,10 @@ name: Publish to npm
 # Publishes @sahmati/node on tags like node-v0.2.0, @sahmati/widgets on widgets-v0.2.0 and
 # @sahmati/next on next-v0.2.0, with npm provenance. The tag's version must match package.json.
 #
-# One-time setup: create an npm automation (or granular, publish-only) token for the
-# @sahmati scope and add it in this repo as the Actions secret NPM_TOKEN. Without the
-# secret the job is skipped (it logs why and succeeds).
+# One-time setup: create a granular, publish-only npm token for the @sahmati scope and add it
+# as the secret NPM_TOKEN of the `release` environment (Settings > Environments), whose
+# required reviewer is a maintainer and whose deployment tags are node-v*, widgets-v*, next-v*.
+# Every publish then waits for approval. Without the secret the job is skipped (it logs why).
 
 on:
   push:
@@ -18,6 +19,7 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: release
     env:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
@@ -45,10 +47,12 @@ jobs:
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
         if: steps.token.outputs.present == 'true'
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: steps.token.outputs.present == 'true'
         with:
           node-version: '24'
