@@ -4,6 +4,8 @@
 
 Sahmati ("consent" in Hindi) helps developers build what India's Digital Personal Data Protection Act, 2023 and DPDP Rules, 2025 ask of an app: notices, consent, rights requests, retention, logs and breach records. Install a package, run migrations, and the records live in your own database. No extra service to run.
 
+**Docs:** [harishprp370.github.io/sahmati](https://harishprp370.github.io/sahmati/), with quickstarts for Laravel, Node.js and Next.js, and [DPDP for developers](https://harishprp370.github.io/sahmati/guide/dpdp-for-developers), a plain-language tour of what the law asks of your software.
+
 > **Not legal advice.** Sahmati turns the law into software behaviour as best we understand it. Check your obligations with a qualified professional.
 
 ## Packages
@@ -33,6 +35,7 @@ Sahmati ("consent" in Hindi) helps developers build what India's Digital Persona
 
 - [`spec/`](spec): a language-neutral spec (data model, behaviour rules, events, config) and a **conformance suite** of JSON test cases. Every package must pass the same cases, so all languages behave the same.
 - [`packages/`](packages): one native package per ecosystem.
+- [`docs/`](docs): the documentation site (VitePress). `cd docs && npm install && npm run dev`.
 
 ## Timeline
 Most DPDP Rules apply from **13 May 2027**.
