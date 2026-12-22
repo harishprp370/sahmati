@@ -4,6 +4,15 @@ All notable changes to `sahmati/laravel`. This project follows [Semantic Version
 
 ## [Unreleased]
 
+Fixed, from a release-readiness review:
+
+- **H-4:** `RetentionDue` decided "is this withdrawal still the latest record?" by time and id, which come from each server's clock; it now uses ledger order (seq, C-3). A later `deny` (for example "Reject" on the banner) no longer cancels it; only a new grant does.
+- **H-6:** two runs of one erasure (a queued retry and a press of Complete) could both start a new erasure generation and overwrite each other's progress. `RunErasure` now has `WithoutOverlapping` per request, and the generation is claimed under a lock on the request row, in the same transaction as the progress that records it, so a crash between the two can't start it twice either.
+- **RunErasure:** when every retry fails, `failed()` records `failed_at` and `failed_error` on the request's progress (shown on the staff console) and reports the exception. The request stays in progress and the person restricted until someone presses Complete again.
+- **R-9:** parallel opens for one person could pass `requests.max_open`; the count now runs in the insert's transaction behind a lock on the person's state row.
+- Records now match `spec/schemas` (checked in the test suite).
+- `league/commonmark` 2.11.1 in the lock file (GHSA-3jp3-hwvj-8g9p).
+
 ## [0.2.0] - 2026-12-22
 
 Implements spec 0.2.0 and passes all 37 conformance cases. Upgrading from 0.1.0: publish and run the new migrations (see "Upgrading from 0.1.0" below). Apps on MySQL could not install 0.1.0 at all; 0.2.0 fixes that.

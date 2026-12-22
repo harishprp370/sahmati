@@ -44,9 +44,43 @@ npm test
 npm run lint:package
 ```
 
+## Next.js package
+
+```bash
+cd packages/node && npm ci && npm run build   # @sahmati/next uses the built Node package
+cd ../next
+npm ci
+npm run typecheck
+npm test
+npm run lint:package
+```
+
+## Spec
+
+```bash
+cd spec
+npm ci
+npm test   # schemas compile, base config and every conformance case are valid
+```
+
+Both packages also check the records they store against `spec/schemas` in their own test suites, so a schema change fails there if a package doesn't match.
+
+## Docs
+
+```bash
+cd docs
+npm ci
+npm run dev   # http://localhost:5180/sahmati/
+```
+
+The reference pages include the spec files directly; edit `spec/`, not the copies.
+
 Releases are described in [RELEASING.md](RELEASING.md).
 
 ## Pull requests
+
+By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md).
+
 
 - One change per PR, with tests.
 - Say which rule or section of the DPDP Act/Rules a change relates to, if any.

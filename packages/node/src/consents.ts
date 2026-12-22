@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { sql } from 'kysely';
 import { type Context, type Db, isDuplicate, stamps } from './context.js';
 import { ErrorCode, SahmatiError } from './errors.js';
@@ -274,8 +275,8 @@ export class Consents {
     const s = stamps(this.ctx);
     const row = {
       ...s, ...principalColumns(ref), purpose_key: purpose, notice_id: noticeId, action,
-      actor: options.actor ?? 'self', actor_ref: options.actor_ref ?? null, source: options.source ?? null,
-      ip: options.ip ?? null, user_agent: options.user_agent ? options.user_agent.slice(0, 255) : null, at: s.created_at,
+      actor: options.actor ?? 'self', actor_ref: options.actor_ref ?? null, source: options.source ? String(options.source).slice(0, 32) : null,
+      ip: cleanIp(options.ip), user_agent: options.user_agent ? options.user_agent.slice(0, 255) : null, at: s.created_at,
       seq: (latest?.seq ?? 0) + 1,
     };
     return row;
@@ -306,4 +307,13 @@ export class Consents {
       if (this.locks.get(key) === run) this.locks.delete(key);
     }
   }
+}
+
+/** Keeps an IP address only if it is one (v4 or v6, brackets and zone removed); a header value can be anything. */
+export function cleanIp(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  let v = value.trim();
+  if (v.startsWith('::ffff:') && isIP(v.slice(7)) === 4) v = v.slice(7);
+  v = v.replace(/^\[(.*)\](:\d+)?$/, '$1').replace(/%.*$/, '');
+  return isIP(v) ? v.slice(0, 64) : null;
 }

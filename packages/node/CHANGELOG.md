@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Fixed, from a release-readiness review:
+
+- **H-4:** `retention.due` decided "is this withdrawal still the latest record?" by record id, which comes from each server's clock, so a re-grant from a server whose clock was behind could be missed and the data of someone who consents again reported for erasure. It now uses ledger order (seq, C-3). A later `deny` (for example "Reject" on the banner) no longer cancels the withdrawal's `retention.due`; only a new grant does.
+- **R-9:** parallel `requests.open()` calls for one person could pass `requests.max_open`. The count and the insert now run in one transaction behind a lock on the person's state row.
+- **Retention job:** a `beforeErase` hook that throws for one person no longer stops inactivity erasure (and the rest of the job) for everyone after them; it is reported to `events.onError`.
+- **migrate():** upgrading a database where two notices shared a scope and version no longer fails at step 7; the later ones get the next free versions (ids, and so consent links, don't change). On MySQL, `migrate()` now throws if it can't take its lock within 300 s instead of running the steps unlocked.
+- **Encryption:** AES-GCM values are decrypted with a fixed 16-byte tag; values that are too short are refused. (Node 22 otherwise accepts truncated tags.)
+- **Consent records:** `ip` is kept only if it is a valid IP address, and `source` is cut to 32 characters, so header values can't break the insert on Postgres or strict MySQL. New export `cleanIp()`.
+- Records now match `spec/schemas` (checked on SQLite, Postgres and MySQL in CI).
+
 - New `createApi()` (exported from the main entry): the spec/http.md routes without Express, for other frameworks. `sahmatiRouter()` and `@sahmati/next` are now thin adapters over it; their behaviour is unchanged. `readCookie()`, `serializeCookie()` and `MAX_BODY_BYTES` are exported too.
 
 ## 0.2.0 - 2026-12-22

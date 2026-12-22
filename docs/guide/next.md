@@ -47,6 +47,7 @@ export const dynamic = 'force-dynamic';
 export const { GET, POST } = createRouteHandlers(getSahmati, {
   principal: () => currentPrincipal(),
   bannerPurposes: ['analytics'],
+  trustedProxies: 1,   // proxies in front that append to X-Forwarded-For (Vercel: 1)
 });
 ```
 

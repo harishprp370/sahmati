@@ -82,6 +82,7 @@ const STEPS: Step[] = [
   { version: 7, run: async ({ db, index }) => {
     await addNullable(db, 'notices', [['scope_hash', 'varchar(64)']]);
     await backfillScopeHash(db);
+    await renumberDuplicateVersions(db);   // older releases could already hold two with one version
     await index('notices_scope_version', 'notices', ['scope_hash', 'version'], true);
   } },
   // Consent records ordered by a per-person sequence, not the app server's clock (review 2.10), and
@@ -96,6 +97,32 @@ const STEPS: Step[] = [
     await addNullable(db, 'data_requests', [['handled_by', 'varchar(191)']]);
   } },
 ];
+
+/**
+ * Gives notices that share a scope and version the next free versions, in publish order, so the
+ * unique (scope_hash, version) index can be created. Ids don't change, so consents still point
+ * to the notice they were given against.
+ */
+async function renumberDuplicateVersions(db: Kysely<any>): Promise<void> {
+  const rows = await db.selectFrom('notices').select(['id', 'scope_hash', 'version', 'published_at'])
+    .orderBy('scope_hash').orderBy('version').orderBy('published_at').orderBy('id').execute();
+  const byScope = new Map<string, Array<{ id: string; version: number }>>();
+  for (const r of rows) {
+    const list = byScope.get(r.scope_hash) ?? [];
+    list.push({ id: r.id, version: Number(r.version) });
+    byScope.set(r.scope_hash, list);
+  }
+  for (const list of byScope.values()) {
+    const seen = new Set<number>();
+    let next = Math.max(...list.map((n) => n.version));
+    for (const n of list) {
+      if (!seen.has(n.version)) { seen.add(n.version); continue; }
+      next += 1;
+      seen.add(next);
+      await db.updateTable('notices').set({ version: next }).where('id', '=', n.id).execute();
+    }
+  }
+}
 
 /**
  * Brings Sahmati's tables to SCHEMA_VERSION, running only the steps not yet recorded in
@@ -123,7 +150,11 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
   await any.connection().execute(async (conn) => {
     const lock = `${prefix}migrate`;
     if (postgres) await sql`select pg_advisory_lock(hashtext(${lock}))`.execute(conn);
-    if (mysql) await sql`select get_lock(${lock}, 300)`.execute(conn);
+    if (mysql) {
+      // 1 = locked; 0 = timed out, NULL = error. Never run the steps unlocked.
+      const { rows } = await sql<{ got: number | null }>`select get_lock(${lock}, 300) as got`.execute(conn);
+      if (Number(rows[0]?.got) !== 1) throw new Error(`Sahmati migrate(): could not take the MySQL lock "${lock}" within 300 seconds; another migrate() may still be running.`);
+    }
     try {
       const current = await schemaVersion(conn);
       for (const step of STEPS) {

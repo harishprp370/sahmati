@@ -77,7 +77,9 @@ export default function Privacy() {
 
 `principal` receives the `Request`, so you can also read a bearer token or cookie from it. The options are the same as the Express router's (`requestTypes`, `instantAccess`, `visitorCookie`, `rateLimit`...). Answers are sent with `Cache-Control: no-store`. POST bodies must be JSON and at most 16 KB.
 
-**Rate limits** are per minute and kept in memory, per process. Guests are keyed by the first `X-Forwarded-For` address (or `X-Real-IP`). That's right on Vercel and behind most proxies, but a client can send those headers itself when nothing in front overwrites them. If so, pass `rateLimit.key`. With several servers, pass `rateLimit.limiter` (Redis, Upstash...) or `rateLimit: false` and limit elsewhere.
+**Client IP.** Guests are rate-limited by IP, and the IP is saved with each consent record. Proxies append to `X-Forwarded-For`, and anything to the left of what your own proxy added was sent by the client, so Sahmati reads the address `trustedProxies` entries from the right (default 1: one proxy, as on Vercel or behind one load balancer). Use `trustedProxies: 2` behind a CDN plus a load balancer, `0` when nothing in front sets the header, or `clientIp: (req) => req.headers.get('cf-connecting-ip')` to read your platform's own header. Only a valid IP address is kept.
+
+**Rate limits** are per minute and kept in memory, per process. With several servers, pass `rateLimit.limiter` (Redis, Upstash...) or `rateLimit: false` and limit elsewhere.
 
 **Visitor cookie:** a random UUID, HttpOnly, SameSite=Lax. It is Secure when the request came over HTTPS; set `visitorCookie: { secure: true }` in production.
 

@@ -1,0 +1,22 @@
+# Weekly dependency updates, grouped so they arrive as a few PRs, not dozens.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ['*'] }
+  - package-ecosystem: npm
+    directories: ['/packages/node', '/packages/next', '/packages/widgets', '/spec', '/docs']
+    schedule: { interval: weekly }
+    groups:
+      dev-dependencies: { dependency-type: development, update-types: [minor, patch] }
+    ignore:
+      # Majors need a look: TypeScript 7 builds, Vitest and VitePress majors change config.
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: composer
+    directory: /packages/laravel
+    schedule: { interval: weekly }
+    groups:
+      dev-dependencies: { dependency-type: development, update-types: [minor, patch] }

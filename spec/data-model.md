@@ -49,7 +49,7 @@ Declared in config, synced to the table on install/deploy (`sahmati:sync` / `sah
 | `action` | enum `grant` \| `deny` \| `withdraw` | |
 | `actor` | enum `self` \| `guardian` \| `nominee` | s.2(j), s.14 |
 | `actor_ref` | string \| null | Guardian/nominee id |
-| `source` | enum `web` \| `app` \| `api` \| `offline` \| `import` | |
+| `source` | string ≤ 32, nullable | where the choice was made, e.g. `web`, `app`, `api`, `banner`, `signup`, `offline`, `import`. Longer values are cut to 32 |
 | `ip`, `user_agent` | string \| null | |
 | `at` | timestamp | |
 | `seq` | int \| null | 1, 2, 3 … per (principal, purpose), unique; orders the records (C-3). Null on records from before it existed |
@@ -89,12 +89,15 @@ principal ref, `name`, `contact`, `added_at`, `revoked_at`. An erasure revokes n
 | `status` | enum `open` \| `verified` \| `in_progress` \| `completed` \| `rejected` | |
 | `actor` | enum `self` \| `guardian` \| `nominee` | |
 | `identity_method` | string | How the app verified the person (D-022) |
-| `details` | object | Free form (e.g. fields to correct) |
+| `details` | object \| null | Free form (e.g. fields to correct) |
 | `due_at` | timestamp | `created_at` + grievance period |
 | `rejected_reason` | enum `unverifiable` \| `frivolous` \| `legal_retention` \| `not_a_principal` \| `other` + text | s.12(3), s.15 |
 | `response` | object \| null | MUST include the contact info (Rule 9). For an `access` request, `export` is the data bundle, or `"erased"` (wiped by an erasure), `"expired"` (after `requests.export_days`, H-8) or `"unreadable"` (encrypted with a key no longer configured) |
 | `completed_at` | timestamp \| null | |
 | `handled_by` | string \| null | Staff reference of whoever last started, completed or rejected it |
+| `progress` | object \| null | Erasure only: identifiers captured for processors, the erasure generation, and each source's result (R-3) |
+| `overdue_notified_at` | timestamp \| null | When `request.overdue` was emitted (R-7), so it is emitted once |
+| `export_state` | `available` \| `erased` \| `expired` \| `unreadable` \| null | In lists only, where `response` is left out for access requests: what `find()` would return |
 
 ## Hold (blocks erasure)
 | Field | Notes |

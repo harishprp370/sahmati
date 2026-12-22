@@ -135,7 +135,12 @@ export class Retention {
         .where(({ not, exists, selectFrom }) => not(exists(
           selectFrom('consents as later').select('later.id')
             .whereRef('later.principal_type', '=', 'c.principal_type').whereRef('later.principal_id', '=', 'c.principal_id')
-            .where('later.purpose_key', '=', key).whereRef('later.id', '>', 'c.id'),
+            .where('later.purpose_key', '=', key).where('later.action', '=', 'grant')
+            // "Later" in ledger order (C-3): seq, then at, then id. Ids come from each server's clock,
+            // so they alone can't order records. Only a new grant cancels the withdrawal: a deny doesn't.
+            .where(sql<boolean>`(coalesce(${sql.id('later', 'seq')}, 0) > coalesce(${sql.id('c', 'seq')}, 0)
+              or (coalesce(${sql.id('later', 'seq')}, 0) = coalesce(${sql.id('c', 'seq')}, 0) and (${sql.id('later', 'at')} > ${sql.id('c', 'at')}
+                or (${sql.id('later', 'at')} = ${sql.id('c', 'at')} and ${sql.id('later', 'id')} > ${sql.id('c', 'id')}))))`),
         )))
         .where(({ not, exists, selectFrom }) => not(exists(
           selectFrom('markers').select('markers.id').where('markers.key', '=', concat(this.ctx, sql.lit('retention.due:'), sql.id('c', 'id'))),   // sql.id: an alias the prefix plugin must not touch
@@ -203,10 +208,11 @@ export class Retention {
       });
       if (notifications === null) continue;
       const generation = (await this.principals.state(ref))?.erasure_generation ?? 0;
-      await this.personalData.runBeforeErase(ref);
       let erased: string[] = [];
       let complete = true;
       try {
+        // Inside the try: one person's failing hook must not stop the job for everyone after them.
+        await this.personalData.runBeforeErase(ref);
         erased = await this.personalData.erase(ref, generation);
       } catch (error) {
         complete = false;

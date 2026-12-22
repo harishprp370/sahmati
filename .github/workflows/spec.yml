@@ -1,0 +1,25 @@
+name: Spec
+
+on:
+  push:
+    branches: [main]
+    paths: ['spec/**', '.github/workflows/spec.yml']
+  pull_request:
+    paths: ['spec/**', '.github/workflows/spec.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Schemas and conformance cases
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+        working-directory: spec
+      - run: npm test
+        working-directory: spec

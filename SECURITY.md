@@ -12,4 +12,14 @@ Include what you found, how to reproduce it, and which package and version are a
 
 | Package | Supported |
 |---|---|
-| `sahmati/laravel` 0.1.x | Yes |
+| `sahmati/laravel` 0.2.x | Yes |
+| `@sahmati/node` 0.2.x | Yes |
+| `@sahmati/next` 0.2.x | Yes |
+| `@sahmati/widgets` 0.2.x | Yes |
+| Anything older | No: please upgrade |
+
+Before 1.0, fixes go into the latest minor version only.
+
+## Scope
+
+In scope: the packages, the HTTP API they serve, the widgets, and the spec where following it would make an app unsafe. Out of scope: the demo apps in `examples/` (they use a fake sign-in on purpose), and problems that need an attacker to already control the app's code, config or database.

@@ -183,6 +183,11 @@ class RetentionManager
                 ? "concat('retention.due:', {$consentId})"
                 : "('retention.due:' || {$consentId})";
 
+            $seq = fn (string $table) => 'coalesce('.$grammar->wrap("{$table}.seq").', 0)';
+            $col = fn (string $table, string $column) => $grammar->wrap("{$table}.{$column}");
+            $laterThan = "({$seq('later')} > {$seq($consents)} or ({$seq('later')} = {$seq($consents)} and ("
+                ."{$col('later', 'at')} > {$col($consents, 'at')} or ({$col('later', 'at')} = {$col($consents, 'at')} and {$col('later', 'id')} > {$col($consents, 'id')}))))";
+
             $withdrawals = Consent::query()
                 ->where('purpose_key', $key)
                 ->where('action', Consent::WITHDRAW)
@@ -191,8 +196,11 @@ class RetentionManager
                     ->whereColumn('later.principal_type', "{$consents}.principal_type")
                     ->whereColumn('later.principal_id', "{$consents}.principal_id")
                     ->whereColumn('later.purpose_key', "{$consents}.purpose_key")
-                    ->where(fn ($w) => $w->whereColumn('later.at', '>', "{$consents}.at")
-                        ->orWhere(fn ($same) => $same->whereColumn('later.at', "{$consents}.at")->whereColumn('later.id', '>', "{$consents}.id"))))
+                    // Only a new grant cancels the withdrawal (a deny doesn't), and "later" is
+                    // ledger order (C-3): seq, then at, then id. Ids and times come from each
+                    // server's clock, so they alone can't order records.
+                    ->where('later.action', Consent::GRANT)
+                    ->whereRaw($laterThan))
                 ->whereNotExists(fn ($q) => $q->selectRaw('1')->from($markers)->whereRaw($grammar->wrap("{$markers}.key")." = {$markerKey}"))
                 ->lazyById(500);
 

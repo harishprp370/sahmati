@@ -22,6 +22,7 @@ use Sahmati\Laravel\Models\DataRequest;
 use Sahmati\Laravel\Models\Erasure;
 use Sahmati\Laravel\Models\Marker;
 use Sahmati\Laravel\Models\Nominee;
+use Sahmati\Laravel\Models\PrincipalState;
 use Sahmati\Laravel\PersonalData\PersonalDataRegistry;
 use Sahmati\Laravel\Principals\PrincipalManager;
 use Sahmati\Laravel\Processors\ProcessorNotifier;
@@ -65,15 +66,18 @@ class RequestManager
             throw new InvalidArgumentException("Unknown request type '{$type}'.");
         }
         $ref = PrincipalRef::from($principal);
-        // R-9: a cap on open requests per person, so one account can't flood the queue.
         $max = max(1, (int) $this->config->get('sahmati.requests.max_open', 10));
-        if (DataRequest::query()->where($ref->columns())->whereNotIn('status', ['completed', 'rejected'])->count() >= $max) {
-            throw SahmatiException::make(SahmatiException::TOO_MANY_OPEN_REQUESTS,
-                "This person already has {$max} open requests; close some before opening more (R-9).");
-        }
+        $this->principals->set($ref, []);   // the state row exists before the transaction
 
         // The request and the restriction are saved together (R-2); events go out after commit.
-        $request = DB::transaction(function () use ($ref, $type, $actor, $identityMethod, $details) {
+        $request = DB::transaction(function () use ($ref, $type, $actor, $identityMethod, $details, $max) {
+            // R-9: a cap on open requests per person, so one account can't flood the queue. The
+            // person's state row is locked first, so parallel opens count one after another.
+            PrincipalState::query()->where($ref->columns())->lockForUpdate()->first();
+            if (DataRequest::query()->where($ref->columns())->whereNotIn('status', ['completed', 'rejected'])->count() >= $max) {
+                throw SahmatiException::make(SahmatiException::TOO_MANY_OPEN_REQUESTS,
+                    "This person already has {$max} open requests; close some before opening more (R-9).");
+            }
             $request = DataRequest::query()->create($ref->columns() + [
                 'type' => $type,
                 'status' => 'open',
@@ -164,6 +168,7 @@ class RequestManager
             $progress = $request->progress ?? [];
             $progress['response'] = $response + ($progress['response'] ?? []);
             $progress['sources'] ??= [];
+            unset($progress['failed_at'], $progress['failed_error']);   // a new attempt (RunErasure::failed)
             $request->update(['status' => 'in_progress', 'progress' => $progress] + $this->handler($by));
         });
 
@@ -181,23 +186,32 @@ class RequestManager
         }
         $ref = new PrincipalRef($request->principal_type, $request->principal_id);
         $notifier = app(ProcessorNotifier::class);
-        $progress = $request->progress ?? ['sources' => []];
 
-        // Processors need to know who to erase. Capture that once, before anything is erased,
-        // and keep it (encrypted) so a retry doesn't read it from data that's already anonymised.
-        $first = ! array_key_exists('identifiers', $progress);
-        if ($first) {
-            $progress['identifiers'] = $notifier->capture($ref);
-        } else {
-            $notifier->restore($ref, (array) $progress['identifiers']);
-        }
-        // Each request is a new erasure (H-6); retries keep its generation.
-        if (! isset($progress['generation'])) {
-            $progress['generation'] = $first
-                ? $this->principals->startErasure($ref)
-                : (int) $this->principals->state($ref)?->erasure_generation;
-            $request->update(['progress' => $progress]);
-        }
+        // Claimed under a lock on the request row, and saved in the same transaction as the
+        // generation bump, so two runs (a queued retry and a press of Complete) or a crash
+        // between the two writes can never start this erasure twice (H-6).
+        $progress = DB::transaction(function () use ($requestId, $ref, $notifier) {
+            /** @var DataRequest $locked */
+            $locked = DataRequest::query()->whereKey($requestId)->lockForUpdate()->firstOrFail();
+            $progress = $locked->progress ?? ['sources' => []];
+            // Processors need to know who to erase. Capture that once, before anything is erased,
+            // and keep it (encrypted) so a retry doesn't read it from data that's already anonymised.
+            $first = ! array_key_exists('identifiers', $progress);
+            if ($first) {
+                $progress['identifiers'] = $notifier->capture($ref);
+            }
+            // Each request is a new erasure (H-6); retries keep its generation.
+            if (! isset($progress['generation'])) {
+                $progress['generation'] = $first
+                    ? $this->principals->startErasure($ref)
+                    : (int) $this->principals->state($ref)?->erasure_generation;
+                $locked->update(['progress' => $progress]);
+            }
+
+            return $progress;
+        });
+        $notifier->restore($ref, (array) $progress['identifiers']);
+        $request->refresh();
 
         $failure = null;
         foreach ($this->personalData->names() as $name) {

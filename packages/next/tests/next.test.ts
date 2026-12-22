@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createSahmati, type Sahmati } from '@sahmati/node';
-import { createRouteHandlers, hasConsent, sahmatiSingleton, trackActivity, withConsent } from '../src/index.js';
+import { clientIp, createRouteHandlers, hasConsent, sahmatiSingleton, trackActivity, withConsent } from '../src/index.js';
 import { sqliteDb } from './sqlite.js';
 
 const config = {
@@ -115,14 +115,35 @@ describe('createRouteHandlers (spec/http.md)', () => {
     expect((await bad.json() as any).error).toBe('VALIDATION');
   });
 
-  it('rate-limits guests by the forwarded client address', async () => {
+  it('rate-limits guests by the address their proxy saw, not one the client sent', async () => {
     const { GET: limitedGet } = createRouteHandlers(s, { principal, bannerPurposes: ['analytics'], rateLimit: { reads: 2 } });
-    const hit = (ip: string) => limitedGet(new Request('https://shop.example/api/privacy/banner', { headers: { 'x-forwarded-for': `${ip}, 10.0.0.1` } }),
+    // The client sends any X-Forwarded-For it likes; the proxy appends the real address on the right.
+    const hit = (forged: string, real: string) => limitedGet(new Request('https://shop.example/api/privacy/banner', { headers: { 'x-forwarded-for': `${forged}, ${real}` } }),
       { params: Promise.resolve({ sahmati: ['banner'] }) });
-    expect((await hit('203.0.113.5')).status).toBe(200);
-    expect((await hit('203.0.113.5')).status).toBe(200);
-    expect((await hit('203.0.113.5')).status).toBe(429);
-    expect((await hit('203.0.113.6')).status).toBe(200);
+    expect((await hit('1.1.1.1', '203.0.113.5')).status).toBe(200);
+    expect((await hit('2.2.2.2', '203.0.113.5')).status).toBe(200);
+    expect((await hit('3.3.3.3', '203.0.113.5')).status).toBe(429);   // a new forged entry doesn't help
+    expect((await hit('3.3.3.3', '203.0.113.6')).status).toBe(200);
+  });
+
+  it('reads the client address per trustedProxies or clientIp, and only keeps valid IPs', () => {
+    const req = (xff: string) => new Request('https://shop.example/', { headers: { 'x-forwarded-for': xff } });
+    expect(clientIp(req('9.9.9.9, 203.0.113.5, 10.0.0.1'), 2)).toBe('203.0.113.5');
+    expect(clientIp(req('203.0.113.5'), 1)).toBe('203.0.113.5');
+    expect(clientIp(req('203.0.113.5'), 0)).toBeNull();
+    expect(clientIp(req('<script>, x'.repeat(20)), 1)).toBeNull();
+    expect(clientIp(new Request('https://shop.example/', { headers: { 'x-real-ip': '2001:db8::1' } }))).toBe('2001:db8::1');
+  });
+
+  it('records the address from clientIp() in the consent ledger', async () => {
+    const { POST: post } = createRouteHandlers(s, { principal: () => ({ type: 'user', id: 'ip1' }), consentPurposes: ['marketing'], clientIp: (r) => r.headers.get('cf-connecting-ip') });
+    await s.notices.publish(['marketing']);
+    const res = await post(new Request('https://shop.example/api/privacy/consents/marketing', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.7', 'x-forwarded-for': '6.6.6.6' }, body: JSON.stringify({ action: 'grant' }),
+    }), { params: Promise.resolve({ sahmati: ['consents', 'marketing'] }) });
+    expect(res.status).toBeLessThan(300);
+    const [record] = await s.consents.history({ type: 'user', id: 'ip1' });
+    expect(record!.ip).toBe('198.51.100.7');
   });
 
   it('accepts a lazy or promised instance', async () => {

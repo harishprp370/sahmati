@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sahmati.dev/spec/0.1/purpose.schema.json",
+  "$id": "https://sahmati.dev/spec/0.2/purpose.schema.json",
   "title": "Purpose",
   "type": "object",
   "$comment": "In config, purposes are a map; the map key is the purpose key, so `key` is optional there and required in stored rows.",

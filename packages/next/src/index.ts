@@ -8,6 +8,7 @@ import {
   readCookie,
   type Sahmati,
   serializeCookie,
+  cleanIp,
 } from '@sahmati/node';
 
 /**
@@ -39,6 +40,15 @@ export interface RouteHandlerOptions extends ApiOptions<Request> {
    * Default "/api/privacy".
    */
   basePath?: string;
+  /**
+   * How many proxies in front of the app append to `X-Forwarded-For` (Vercel, a load balancer,
+   * nginx). The client's address is read that many entries from the right, because entries to
+   * the left of it were sent by the client and can be anything. Default 1. Use 0 when nothing
+   * in front sets the header, so it is ignored.
+   */
+  trustedProxies?: number;
+  /** Reads the client's IP yourself instead (for example from your platform's own header). */
+  clientIp?: (req: Request) => string | null | undefined;
 }
 
 /**
@@ -85,7 +95,7 @@ export function createRouteHandlers(sahmati: Awaitable<Sahmati> | (() => Awaitab
       body,
       isJson,
       principal: (await options.principal(req)) ?? null,
-      ip: clientIp(req),
+      ip: options.clientIp ? cleanIp(options.clientIp(req)) : clientIp(req, options.trustedProxies ?? 1),
       userAgent: req.headers.get('user-agent'),
       secure: url.protocol === 'https:' || /^https\b/i.test(req.headers.get('x-forwarded-proto') ?? ''),
       cookie: (name) => readCookie(req.headers.get('cookie'), name),
@@ -231,8 +241,17 @@ async function readJson(req: Request): Promise<{ value?: unknown; error?: 'too_l
   }
 }
 
-function clientIp(req: Request): string | null {
+/**
+ * The client's address as the nearest trusted proxy saw it: `trusted` entries from the right of
+ * X-Forwarded-For (proxies append), else X-Real-IP. Only a valid IP is returned, so a forged
+ * header can't fill the consent ledger with junk or overflow its column.
+ */
+export function clientIp(req: Request, trusted = 1): string | null {
+  if (trusted <= 0) return null;
   const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0]!.trim() || null;
-  return req.headers.get('x-real-ip');
+  if (forwarded) {
+    const hops = forwarded.split(',').map((h) => h.trim()).filter(Boolean);
+    return cleanIp(hops[Math.max(0, hops.length - trusted)]);
+  }
+  return cleanIp(req.headers.get('x-real-ip'));
 }

@@ -1,26 +1,121 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sahmati.dev/spec/0.1/consent-record.schema.json",
+  "$id": "https://sahmati.dev/spec/0.2/consent-record.schema.json",
   "title": "Consent record",
   "type": "object",
-  "required": ["id", "principal_type", "principal_id", "purpose_key", "notice_id", "action", "actor", "source", "at"],
+  "required": [
+    "id",
+    "principal_type",
+    "principal_id",
+    "purpose_key",
+    "notice_id",
+    "action",
+    "actor",
+    "source",
+    "at"
+  ],
   "properties": {
-    "id": { "type": "string" },
-    "tenant_id": { "type": ["string", "null"] },
-    "principal_type": { "type": "string" },
-    "principal_id": { "type": "string" },
-    "purpose_key": { "type": "string" },
-    "notice_id": { "type": "string" },
-    "action": { "enum": ["grant", "deny", "withdraw"] },
-    "actor": { "enum": ["self", "guardian", "nominee"] },
-    "actor_ref": { "type": ["string", "null"] },
-    "source": { "enum": ["web", "app", "api", "offline", "import"] },
-    "ip": { "type": ["string", "null"] },
-    "user_agent": { "type": ["string", "null"] },
-    "at": { "type": "string", "format": "date-time" }
+    "id": {
+      "type": "string"
+    },
+    "tenant_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "principal_type": {
+      "type": "string"
+    },
+    "principal_id": {
+      "type": "string"
+    },
+    "purpose_key": {
+      "type": "string"
+    },
+    "notice_id": {
+      "type": "string"
+    },
+    "action": {
+      "enum": [
+        "grant",
+        "deny",
+        "withdraw"
+      ]
+    },
+    "actor": {
+      "enum": [
+        "self",
+        "guardian",
+        "nominee"
+      ]
+    },
+    "actor_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 32,
+      "$comment": "Where the choice was made. Free text; suggested values: web, app, api, banner, signup, offline, import."
+    },
+    "ip": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64
+    },
+    "user_agent": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "seq": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "$comment": "Orders records per (principal, purpose), C-3. Null on records from before it existed."
+    }
   },
   "allOf": [
-    { "if": { "properties": { "actor": { "enum": ["guardian", "nominee"] } } }, "then": { "required": ["actor_ref"] } }
+    {
+      "if": {
+        "properties": {
+          "actor": {
+            "enum": [
+              "guardian",
+              "nominee"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "actor_ref"
+        ]
+      }
+    }
   ],
   "additionalProperties": false
 }

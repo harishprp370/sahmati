@@ -1,0 +1,29 @@
+name: Law interpretation
+description: You think Sahmati (or its docs) reads the DPDP Act or Rules wrongly.
+labels: [law]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sahmati is not legal advice, and neither is this issue tracker. But if the code or docs disagree with the Act or Rules, we want to know.
+  - type: input
+    id: section
+    attributes:
+      label: Section or rule
+      placeholder: "s.6(6), Rule 7(2)(b), Third Schedule"
+    validations:
+      required: true
+  - type: textarea
+    id: text
+    attributes:
+      label: What the law says
+      description: A short quote or summary, and where you read it (India Code, the Gazette, MeitY).
+    validations:
+      required: true
+  - type: textarea
+    id: sahmati
+    attributes:
+      label: What Sahmati does or says instead
+      description: Link to the docs page, spec rule or code.
+    validations:
+      required: true

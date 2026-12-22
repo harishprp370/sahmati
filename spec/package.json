@@ -1,0 +1,13 @@
+{
+  "name": "sahmati-spec",
+  "private": true,
+  "type": "module",
+  "description": "Checks the Sahmati spec: JSON schemas compile, examples and conformance cases are valid.",
+  "scripts": {
+    "test": "node scripts/validate.mjs"
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1"
+  }
+}

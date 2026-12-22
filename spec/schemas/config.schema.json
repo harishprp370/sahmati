@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sahmati.dev/spec/0.1/config.schema.json",
+  "$id": "https://sahmati.dev/spec/0.2/config.schema.json",
   "title": "Sahmati config",
   "type": "object",
   "required": ["contact", "urls", "purposes"],

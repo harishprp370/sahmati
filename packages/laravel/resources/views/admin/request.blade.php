@@ -10,6 +10,9 @@
         <h1>{{ ucfirst($r->type) }} request</h1>
         <p class="s-muted">{{ class_basename($r->principal_type) }} #{{ $r->principal_id }} · opened {{ $r->created_at->toDayDateTimeString() }} · due {{ $r->due_at->toFormattedDateString() }} · identity checked by: {{ $r->identity_method }}</p>
         <p><span class="s-pill">{{ str_replace('_', ' ', $r->status) }}</span></p>
+        @if (! empty($r->progress['failed_at']))
+            <p role="alert"><span class="s-pill s-no">Erasure stopped</span> Every retry failed ({{ $r->progress['failed_error'] ?? 'unknown error' }}). The person stays restricted. Fix the source, then press Complete to run the failed parts again.</p>
+        @endif
         @if (! empty($r->progress['sources']))
             <p class="s-muted">Erasure progress:
                 @foreach ($r->progress['sources'] as $source => $p)

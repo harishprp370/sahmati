@@ -1,33 +1,184 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sahmati.dev/spec/0.1/data-request.schema.json",
+  "$id": "https://sahmati.dev/spec/0.2/data-request.schema.json",
   "title": "Data request",
   "type": "object",
-  "required": ["id", "principal_type", "principal_id", "type", "status", "actor", "identity_method", "due_at", "created_at"],
+  "required": [
+    "id",
+    "principal_type",
+    "principal_id",
+    "type",
+    "status",
+    "actor",
+    "identity_method",
+    "due_at",
+    "created_at"
+  ],
   "properties": {
-    "id": { "type": "string" },
-    "tenant_id": { "type": ["string", "null"] },
-    "principal_type": { "type": "string" },
-    "principal_id": { "type": "string" },
-    "type": { "enum": ["access", "correction", "completion", "update", "erasure", "grievance", "nomination"] },
-    "status": { "enum": ["open", "verified", "in_progress", "completed", "rejected"] },
-    "actor": { "enum": ["self", "guardian", "nominee"] },
-    "identity_method": { "type": "string", "minLength": 1 },
-    "details": { "type": "object" },
-    "due_at": { "type": "string", "format": "date-time" },
-    "rejected_reason": { "enum": ["unverifiable", "frivolous", "legal_retention", "not_a_principal", "other", null] },
-    "rejected_note": { "type": ["string", "null"] },
-    "response": {
-      "type": ["object", "null"],
-      "required": ["contact"],
-      "properties": { "contact": { "type": "string", "minLength": 1 } }
+    "id": {
+      "type": "string"
     },
-    "created_at": { "type": "string", "format": "date-time" },
-    "completed_at": { "type": ["string", "null"], "format": "date-time" }
+    "tenant_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "principal_type": {
+      "type": "string"
+    },
+    "principal_id": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "access",
+        "correction",
+        "completion",
+        "update",
+        "erasure",
+        "grievance",
+        "nomination"
+      ]
+    },
+    "status": {
+      "enum": [
+        "open",
+        "verified",
+        "in_progress",
+        "completed",
+        "rejected"
+      ]
+    },
+    "actor": {
+      "enum": [
+        "self",
+        "guardian",
+        "nominee"
+      ]
+    },
+    "identity_method": {
+      "type": "string",
+      "minLength": 1
+    },
+    "details": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "due_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "rejected_reason": {
+      "enum": [
+        "unverifiable",
+        "frivolous",
+        "legal_retention",
+        "not_a_principal",
+        "other",
+        null
+      ]
+    },
+    "rejected_note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "response": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "contact"
+      ],
+      "properties": {
+        "contact": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completed_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "handled_by": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "progress": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "$comment": "Erasure: identifiers, generation and each source's result (R-3)."
+    },
+    "overdue_notified_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "export_state": {
+      "enum": [
+        "available",
+        "erased",
+        "expired",
+        "unreadable",
+        null
+      ],
+      "$comment": "Set in lists, where access exports are not decrypted."
+    }
   },
   "allOf": [
-    { "if": { "properties": { "status": { "const": "rejected" } } }, "then": { "required": ["rejected_reason", "response"] } },
-    { "if": { "properties": { "status": { "const": "completed" } } }, "then": { "required": ["response", "completed_at"] } }
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "rejected"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "rejected_reason",
+          "response"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "completed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "response",
+          "completed_at"
+        ]
+      }
+    }
   ],
   "additionalProperties": false
 }

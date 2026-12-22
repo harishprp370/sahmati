@@ -1,0 +1,27 @@
+name: Feature request
+description: Something Sahmati should do, or do differently.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem first, before a solution. Which app, which part of the law?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      multiple: true
+      options: [sahmati/laravel, "@sahmati/node", "@sahmati/next", "@sahmati/widgets", spec, docs, "A new port (another language or framework)"]
+  - type: checkboxes
+    id: spec
+    attributes:
+      label: Behaviour changes
+      options:
+        - label: This changes how Sahmati behaves, so it needs a spec change and a conformance case (see CONTRIBUTING.md).

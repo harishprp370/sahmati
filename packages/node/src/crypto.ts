@@ -95,7 +95,9 @@ export class Cipher {
 function open(key: Buffer, data: string): string {
   try {
     const raw = Buffer.from(data, 'base64');
-    const d = createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12));
+    if (raw.length < 28) throw new Error('too short');   // 12-byte IV + 16-byte tag
+    // A fixed 16-byte tag: without authTagLength Node accepts tags as short as 4 bytes.
+    const d = createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12), { authTagLength: 16 });
     d.setAuthTag(raw.subarray(12, 28));
     return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8');
   } catch {

@@ -34,7 +34,7 @@ jobs:
         run: npm run lint:package
 
   lowest:
-    name: Lowest peers (Kysely 0.27, Express 4.18) · Node 22
+    name: Lowest peers (Kysely 0.27, Express 4.18) Â· Node 22
     runs-on: ubuntu-latest
     defaults:
       run:

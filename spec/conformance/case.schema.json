@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sahmati.dev/spec/0.2/conformance-case.schema.json",
+  "title": "Conformance case",
+  "type": "object",
+  "required": ["id", "rules", "title", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z]+-[0-9]{3}$" },
+    "rules": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "config": { "type": "object" },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["op"],
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "enum": ["clock.set", "clock.advance", "principal.set", "principal.touch", "data.add", "notice.publish",
+              "consent.grant", "consent.deny", "consent.withdraw", "consent.has", "consent.state", "guardian.add",
+              "request.open", "request.complete", "request.reject", "log.process", "hold.add", "hold.release",
+              "jobs.deadlines", "jobs.retention", "breach.record", "breach.report", "breach.close", "config.validate"]
+          },
+          "args": { "type": "object" },
+          "save": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "expect": { "type": "object" },
+          "note": { "type": "string" }
+        }
+      }
+    }
+  }
+}

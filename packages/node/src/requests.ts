@@ -40,13 +40,6 @@ export class Requests {
     actor: 'self' | 'guardian' | 'nominee' = 'self'): Promise<DataRequest> {
     if (!REQUEST_TYPES.includes(type)) throw new TypeError(`Unknown request type '${type}'.`);
     const ref = principalRef(p);
-    // R-9: a cap on open requests per person, so one account can't flood the queue.
-    const open = await this.ctx.db.selectFrom('data_requests').select((eb) => eb.fn.countAll<number>().as('n'))
-      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).where('status', 'not in', CLOSED).executeTakeFirst();
-    if (Number(open?.n ?? 0) >= this.ctx.config.requests.max_open) {
-      throw new SahmatiError(ErrorCode.TOO_MANY_OPEN_REQUESTS,
-        `This person already has ${this.ctx.config.requests.max_open} open requests; close some before opening more (R-9).`);
-    }
     const s = stamps(this.ctx);
     const row = {
       ...s, ...principalColumns(ref), type, status: 'open', actor, identity_method: identityMethod,
@@ -55,8 +48,18 @@ export class Requests {
       rejected_reason: null, rejected_note: null, response: null, progress: null, overdue_notified_at: null, completed_at: null, handled_by: null,
     };
     // The request and the restriction are saved together (R-2), and events go out after commit.
-    if (type === 'erasure') await this.principals.set(ref, {});   // the state row exists before the transaction
+    await this.principals.set(ref, {});   // the state row exists before the transaction
     await this.ctx.db.transaction().execute(async (trx) => {
+      // R-9: a cap on open requests per person, so one account can't flood the queue. The person's
+      // state row is locked first (a no-op update), so parallel opens count one after another.
+      await trx.updateTable('principal_states').set((eb) => ({ updated_at: eb.ref('updated_at') }))
+        .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).execute();
+      const open = await trx.selectFrom('data_requests').select((eb) => eb.fn.countAll<number>().as('n'))
+        .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).where('status', 'not in', CLOSED).executeTakeFirst();
+      if (Number(open?.n ?? 0) >= this.ctx.config.requests.max_open) {
+        throw new SahmatiError(ErrorCode.TOO_MANY_OPEN_REQUESTS,
+          `This person already has ${this.ctx.config.requests.max_open} open requests; close some before opening more (R-9).`);
+      }
       await trx.insertInto('data_requests').values(row).execute();
       if (type === 'erasure') await this.principals.set(ref, { restricted_at: this.ctx.clock.now() }, trx);
     });
