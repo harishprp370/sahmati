@@ -29,6 +29,8 @@ class SahmatiException extends RuntimeException
 
     public const REQUEST_CLOSED = 'REQUEST_CLOSED';
 
+    public const NO_ERASURE_SOURCE = 'NO_ERASURE_SOURCE';
+
     public function __construct(public readonly string $errorCode, string $message)
     {
         parent::__construct($message);

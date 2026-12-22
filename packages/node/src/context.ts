@@ -46,7 +46,12 @@ export async function insertOnce(db: Db, table: 'notice_deliveries' | 'markers' 
     await (db as Kysely<any>).insertInto(table).values(row).execute();
     return true;
   } catch (error) {
-    if (/unique|duplicate|constraint/i.test(String((error as Error)?.message ?? error))) return false;
+    if (isDuplicate(error)) return false;
     throw error;
   }
+}
+
+/** A unique-key violation (any driver). */
+export function isDuplicate(error: unknown): boolean {
+  return /unique|duplicate|constraint/i.test(String((error as Error)?.message ?? error));
 }

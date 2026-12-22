@@ -64,31 +64,44 @@ export class PersonalData {
     return out;
   }
 
-  /** Erase everything not held and not erased before (H-6). Throws on the first failing source. */
-  async erase(ref: PrincipalRef, requestId: string | null = null): Promise<string[]> {
+  /**
+   * Can any registered source erase this person's data? An erasure that no source can carry out
+   * must not be reported as done (a source with only `export`, or for another principal type).
+   */
+  canErase(ref: PrincipalRef): boolean {
+    return [...this.sources.values()].some((s) => s.erase && this.matches(s, ref));
+  }
+
+  /**
+   * Erase everything not held and not already erased in this erasure (`generation`, H-6).
+   * Throws on the first failing source.
+   */
+  async erase(ref: PrincipalRef, generation: number, requestId: string | null = null): Promise<string[]> {
     const done: string[] = [];
-    for (const name of this.names()) done.push(...(await this.eraseSource(name, ref, requestId)));
+    for (const name of this.names()) done.push(...(await this.eraseSource(name, ref, generation, requestId)));
     return done;
   }
 
   /**
-   * Run one source. Held and already-erased resources are skipped; each resource erased is
-   * recorded, so it is never erased or reported again. Safe to retry after a failure.
+   * Run one source. Held resources, and resources already erased in this erasure (`generation`),
+   * are skipped; each resource erased is recorded, so this erasure never erases or reports it
+   * again. A later erasure (a new generation) erases data that came back. Safe to retry.
    */
-  async eraseSource(name: string, ref: PrincipalRef, requestId: string | null = null): Promise<string[]> {
+  async eraseSource(name: string, ref: PrincipalRef, generation: number, requestId: string | null = null): Promise<string[]> {
     const source = this.sources.get(name);
     if (!source) throw new TypeError(`Unknown personal data source '${name}'.`);
     if (!this.matches(source, ref) || !source.erase) return [];
 
     const erased = new Set((await this.ctx.db.selectFrom('erasures').select('resource_hash')
-      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).execute()).map((r) => r.resource_hash));
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).where('generation', '=', generation)
+      .execute()).map((r) => r.resource_hash));
     const skip = async (resource: string) => erased.has(hash(resource)) || (await this.holds.isHeld(ref, resource));
 
     const fresh: string[] = [];
     for (const resource of (await source.erase(ref, skip)) ?? []) {
       const row = {
         ...stamps(this.ctx), ...principalColumns(ref), source: name, resource: String(resource),
-        resource_hash: hash(String(resource)), request_id: requestId, erased_at: iso(this.ctx.clock.now()),
+        resource_hash: hash(String(resource)), request_id: requestId, erased_at: iso(this.ctx.clock.now()), generation,
       };
       if (await insertOnce(this.ctx.db, 'erasures', row)) fresh.push(String(resource));
     }

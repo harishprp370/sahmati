@@ -44,14 +44,16 @@ export class Requests {
       due_at: iso(addDays(this.ctx.clock.now(), this.ctx.config.requests.response_days)), // R-1
       rejected_reason: null, rejected_note: null, response: null, progress: null, overdue_notified_at: null, completed_at: null,
     };
-    await this.ctx.db.insertInto('data_requests').values(row).execute();
+    // The request and the restriction are saved together (R-2), and events go out after commit.
+    if (type === 'erasure') await this.principals.set(ref, {});   // the state row exists before the transaction
+    await this.ctx.db.transaction().execute(async (trx) => {
+      await trx.insertInto('data_requests').values(row).execute();
+      if (type === 'erasure') await this.principals.set(ref, { restricted_at: this.ctx.clock.now() }, trx);
+    });
     const request = this.toRecord(row);
 
     this.emit({ event: 'request.opened', at: s.created_at, principal: ref, request_id: request.id, type, due_at: request.due_at });
-    if (type === 'erasure') {
-      await this.principals.set(ref, { restricted_at: this.ctx.clock.now() }); // R-2
-      this.emit({ event: 'principal.restricted', at: s.created_at, principal: ref, request_id: request.id });
-    }
+    if (type === 'erasure') this.emit({ event: 'principal.restricted', at: s.created_at, principal: ref, request_id: request.id });
     return request;
   }
 
@@ -71,7 +73,14 @@ export class Requests {
   async complete(id: string, response: Record<string, unknown> = {}): Promise<DataRequest> {
     return this.once(id, async () => {
       const request = await this.openRequest(id);
-      if (request.type === 'erasure') return this.runErasure(request, response);
+      if (request.type === 'erasure') {
+        const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
+        if (!this.personalData.canErase(ref)) {
+          throw new SahmatiError(ErrorCode.NO_ERASURE_SOURCE,
+            `No registered personal data source can erase data of principal type '${ref.type}'; the request stays open.`);
+        }
+        return this.runErasure(request, response);
+      }
 
       const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
       const out: Record<string, unknown> = { ...response };
@@ -104,11 +113,15 @@ export class Requests {
   private async runErasure(request: DataRequest, response: Record<string, unknown>): Promise<DataRequest> {
     const id = request.id;
     const ref: PrincipalRef = { type: request.principal_type, id: request.principal_id };
-    const progress: { sources: Record<string, { status: 'done' | 'failed'; error?: string; at: string }>; response?: Record<string, unknown> } =
+    const progress: { sources: Record<string, { status: 'done' | 'failed'; error?: string; at: string }>; response?: Record<string, unknown>; generation?: number } =
       { sources: {}, ...(request.progress ?? {}) };
     progress.response = { ...(progress.response ?? {}), ...response };
 
     if (request.progress === null) await this.personalData.runBeforeErase(ref);   // first attempt only
+    // Each request is a new erasure (H-6); retries keep its generation.
+    progress.generation ??= request.progress === null
+      ? await this.principals.startErasure(ref)
+      : ((await this.principals.state(ref))?.erasure_generation ?? 0);
     const save = async () => {
       const now = iso(this.ctx.clock.now());
       const updated = await this.ctx.db.updateTable('data_requests').set({ status: 'in_progress', progress: json(progress), updated_at: now })
@@ -121,7 +134,7 @@ export class Requests {
     for (const name of this.personalData.names()) {
       if (progress.sources[name]?.status === 'done') continue;
       try {
-        await this.personalData.eraseSource(name, ref, id);
+        await this.personalData.eraseSource(name, ref, progress.generation, id);
         progress.sources[name] = { status: 'done', at: iso(this.ctx.clock.now()) };
       } catch (error) {
         progress.sources[name] = { status: 'failed', error: String((error as Error)?.message ?? error).slice(0, 500), at: iso(this.ctx.clock.now()) };

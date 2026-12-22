@@ -1,4 +1,4 @@
-import { type Context, type Db, stamps } from './context.js';
+import { type Context, type Db, isDuplicate, stamps } from './context.js';
 import { type Guardian, guardian as toGuardian, type PrincipalState, principalState } from './records.js';
 import { iso, type PrincipalLike, principalColumns, principalRef } from './support.js';
 
@@ -34,16 +34,35 @@ export class Principals {
     for (const k of ['restricted_at', 'anonymised_at', 'last_activity_at', 'notified_inactivity_at'] as const) {
       if (k in update) values[k] = toCol(update[k]) ?? null;
     }
-    const existing = await this.state(ref, db);
-    if (existing) {
-      await db.updateTable('principal_states').set(values).where('id', '=', existing.id).execute();
-    } else {
-      await db.insertInto('principal_states').values({
-        ...stamps(this.ctx), ...principalColumns(ref), is_child: 0, restricted_at: null, anonymised_at: null,
-        last_activity_at: null, notified_inactivity_at: null, ...values,
-      }).execute();
+    // Update first, insert if there is no row. Two first writes at once (touch() and markChild()
+    // on a new person) race on the unique key: the loser retries as an update.
+    const write = () => db.updateTable('principal_states').set(values)
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).executeTakeFirst();
+    if (Number((await write()).numUpdatedRows) === 0 && !(await this.state(ref, db))) {
+      try {
+        await db.insertInto('principal_states').values({
+          ...stamps(this.ctx), ...principalColumns(ref), is_child: 0, restricted_at: null, anonymised_at: null,
+          last_activity_at: null, notified_inactivity_at: null, ...values,
+        }).execute();
+      } catch (error) {
+        if (!isDuplicate(error)) throw error;
+        await write();
+      }
     }
     return (await this.state(ref, db))!;
+  }
+
+  /**
+   * Start a new erasure for the person (H-6): the erasure generation goes up by one, so data
+   * that came back after an earlier erasure is erased again. Returns the new generation.
+   */
+  async startErasure(p: PrincipalLike): Promise<number> {
+    const ref = principalRef(p);
+    await this.set(ref, {});
+    await this.ctx.db.updateTable('principal_states')
+      .set((eb) => ({ erasure_generation: eb('erasure_generation', '+', 1), updated_at: iso(this.ctx.clock.now()) }))
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).execute();
+    return (await this.state(ref))!.erasure_generation ?? 0;
   }
 
   markChild(p: PrincipalLike, isChild = true) {

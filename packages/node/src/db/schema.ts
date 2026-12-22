@@ -28,6 +28,10 @@ export interface ConsentTable extends Base, Principal {
 export interface PrincipalStateTable extends Base, Principal {
   is_child: number; restricted_at: string | null; anonymised_at: string | null;
   last_activity_at: string | null; notified_inactivity_at: string | null;
+  /** Set when the inactivity rule (H-5) erased the person; never cleared by activity. */
+  inactivity_erased_at?: string | null;
+  /** Counts erasures started for the person; erase-once (H-6) is per erasure. */
+  erasure_generation?: number;
 }
 export interface GuardianTable extends Base, Principal {
   guardian_type: string; guardian_id: string; kind: string; verification_method: string;
@@ -69,6 +73,8 @@ export interface NoticeDeliveryTable extends Base, Principal {
 }
 export interface ErasureTable extends Base, Principal {
   source: string; resource: string; resource_hash: string; request_id: string | null; erased_at: string;
+  /** The erasure (principal_states.erasure_generation) that erased it. */
+  generation?: number;
 }
 export interface MarkerTable extends Base {
   key: string; at: string;

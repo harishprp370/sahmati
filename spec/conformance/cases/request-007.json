@@ -1,0 +1,38 @@
+{
+  "id": "request-007",
+  "rules": [
+    "R-3"
+  ],
+  "title": "Erasure fails when no data source can erase for the principal type",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": {
+          "type": "admin",
+          "id": "a1"
+        },
+        "type": "erasure",
+        "identity_method": "session"
+      },
+      "save": "r1"
+    },
+    {
+      "op": "request.complete",
+      "args": {
+        "request": "$r1.id"
+      },
+      "expect": {
+        "ok": false,
+        "error": "NO_ERASURE_SOURCE",
+        "events": []
+      }
+    }
+  ]
+}

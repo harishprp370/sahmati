@@ -1,0 +1,100 @@
+{
+  "id": "request-008",
+  "rules": [
+    "H-6",
+    "R-3"
+  ],
+  "title": "A later erasure request erases data that came back",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "data.add",
+      "args": {
+        "principal": "u1",
+        "resource": "users/1"
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "erasure",
+        "identity_method": "session"
+      },
+      "save": "r1"
+    },
+    {
+      "op": "request.complete",
+      "args": {
+        "request": "$r1.id"
+      },
+      "expect": {
+        "ok": true,
+        "request": {
+          "status": "completed",
+          "response": {
+            "erased": [
+              "users/1"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 10
+      }
+    },
+    {
+      "op": "data.add",
+      "args": {
+        "principal": "u1",
+        "resource": "users/1"
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "erasure",
+        "identity_method": "session"
+      },
+      "save": "r2"
+    },
+    {
+      "op": "request.complete",
+      "args": {
+        "request": "$r2.id"
+      },
+      "expect": {
+        "ok": true,
+        "request": {
+          "status": "completed",
+          "response": {
+            "erased": [
+              "users/1"
+            ]
+          }
+        },
+        "events": [
+          {
+            "event": "principal.erased",
+            "items": [
+              "users/1"
+            ],
+            "processors": [
+              "mailer"
+            ]
+          },
+          "request.completed"
+        ]
+      }
+    }
+  ]
+}

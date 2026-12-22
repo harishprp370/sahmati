@@ -10,6 +10,7 @@ export const ErrorCode = {
   REQUEST_CLOSED: 'REQUEST_CLOSED',
   UNKNOWN_PURPOSE: 'UNKNOWN_PURPOSE',
   NOT_FOUND: 'NOT_FOUND',
+  NO_ERASURE_SOURCE: 'NO_ERASURE_SOURCE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

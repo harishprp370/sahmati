@@ -8,6 +8,17 @@
 - Fixed: `migrate()` failed on MySQL, which has no `CREATE INDEX IF NOT EXISTS`. Tests now run on MySQL 8.4 and Postgres 17 in CI.
 - New index `consents (principal_type, principal_id, purpose_key, at)`.
 
+### Node review, phase 1
+
+- Fixed: a `CamelCasePlugin` (or any plugin that renames columns) on your Kysely silently turned off the child, restriction and notice checks. Sahmati now builds its own Kysely from your connection without your plugins (`db.withoutPlugins()`), plus its table prefix.
+- Fixed: an erasure request completed, and `principal.erased` fired, when no registered source could erase anything for that principal type (none registered, export-only sources, or a `principalType` that didn't match). `complete()` now throws `NO_ERASURE_SOURCE` and the request stays open; the inactivity job skips such people and reports the error. New `personalData.canErase(ref)`.
+- Fixed: a second erasure request erased nothing when the data had come back after the first (the person signed in again). Erase-once (H-6) is now per erasure: `principal_states.erasure_generation` goes up each time an erasure starts and `erasures.generation` records which one erased a resource. Retries and later retention runs stay in the same erasure. `personalData.erase()` and `eraseSource()` take the generation.
+- Fixed: after an inactivity erasure with held items, one `touch()` stopped the held items from ever being erased and left the person restricted. Inactivity erasure now sets an explicit `principal_states.inactivity_erased_at`, which activity does not clear.
+- Fixed: two servers running the inactivity job at once both emitted `principal.erased`. The job claims the person with one conditional update first.
+- Fixed: the first two state writes for a new person at once (`touch()` and `markChild()`) failed on the unique key and lost one of them; the loser now retries as an update. `requests.open()` saves an erasure request and its restriction in one transaction and emits events after commit.
+- `migrate()` adds the new columns and replaces the `erasures_once` unique index with `erasures_generation` on existing databases.
+- Spec: 7 new conformance cases (retention jobs H-3, H-4, H-5; `NO_ERASURE_SOURCE`; erasing returned data), new ops `data.add` and `principal.touch`.
+
 ## 0.1.0 (unreleased)
 
 First release. Implements spec 0.1.0 and passes all 17 conformance cases.

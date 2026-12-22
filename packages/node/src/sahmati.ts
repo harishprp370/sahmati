@@ -19,7 +19,10 @@ import { Retention } from './retention.js';
 import { type Clock, type PrincipalLike, systemClock } from './support.js';
 
 export interface SahmatiOptions {
-  /** Your Kysely instance (Postgres, MySQL, SQLite, SQL Server). Sahmati adds its own table prefix. */
+  /**
+   * Your Kysely instance (Postgres, MySQL, SQLite, SQL Server). Sahmati uses its connection but not
+   * its plugins (CamelCasePlugin and the like), and adds its own table prefix.
+   */
   db: Kysely<any>;
   config: DeepPartial<SahmatiConfig>;
   /**
@@ -59,7 +62,9 @@ export class Sahmati {
     this.config = resolveConfig(options.config);
     if (!options.skipValidation) assertValidConfig(this.config);
     this.events = new Events();
-    const db = options.db.withPlugin(new TablePrefixPlugin(this.config.table_prefix)) as Kysely<SahmatiDatabase>;
+    // Sahmati's own Kysely on the caller's connection, without the caller's plugins: a
+    // CamelCasePlugin (or any plugin that renames columns) would hide the columns Sahmati reads.
+    const db = options.db.withoutPlugins().withPlugin(new TablePrefixPlugin(this.config.table_prefix)) as Kysely<SahmatiDatabase>;
     this.ctx = { db, config: this.config, clock: options.clock ?? systemClock, events: this.events };
 
     this.purposes = new Purposes(this.ctx);

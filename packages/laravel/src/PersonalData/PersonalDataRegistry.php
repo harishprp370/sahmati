@@ -26,7 +26,7 @@ use Sahmati\Laravel\Support\PrincipalRef;
  */
 class PersonalDataRegistry
 {
-    /** @var array<string, array{export: Closure, erase: Closure}> */
+    /** @var array<string, array{export: Closure, erase: Closure, matches: Closure}> matches: can this source erase for a principal? */
     private array $handlers = [];
 
     public function __construct(private HoldManager $holds, private Config $config) {}
@@ -79,8 +79,9 @@ class PersonalDataRegistry
 
         $name ??= $model->getTable();
 
-        return $this->handler(
+        return $this->add(
             $name,
+            matches: $matches,
             export: fn (PrincipalRef $ref) => $matches($ref) ? $query($ref)->lazyById(500)->map->personalDataExport()->values()->all() : [],
             erase: function (PrincipalRef $ref, Closure $isHeld) use ($query, $matches, $softDeletes) {
                 if (! $matches($ref)) {
@@ -117,8 +118,9 @@ class PersonalDataRegistry
         $source = new StorageSource($disk, $paths);
         $matches = $this->typeMatcher($for);
 
-        return $this->handler(
+        return $this->add(
             $name,
+            matches: $matches,
             export: fn (PrincipalRef $ref) => $matches($ref) ? $source->export($ref) : [],
             erase: fn (PrincipalRef $ref, Closure $isHeld) => $matches($ref) ? $source->erase($ref, $isHeld) : [],
         );
@@ -137,8 +139,9 @@ class PersonalDataRegistry
         $source = new HttpSource($name, $export, $erase, $headers, $eraseMethod);
         $matches = $this->typeMatcher($for);
 
-        return $this->handler(
+        return $this->add(
             $name,
+            matches: $erase === null ? fn () => false : $matches,   // export only: erases nothing
             export: fn (PrincipalRef $ref) => $matches($ref) ? $source->export($ref) : [],
             erase: fn (PrincipalRef $ref, Closure $isHeld) => $matches($ref) ? $source->erase($ref, $isHeld) : [],
         );
@@ -159,12 +162,35 @@ class PersonalDataRegistry
      * @param  Closure(PrincipalRef, Closure(string): bool): list<string>  $erase  returns resources erased.
      *                                                                             Call the second argument for each resource and skip it when it returns true
      *                                                                             (held, or already erased). Must be safe to run again after a failure.
+     * @param  string|null  $for  principal type (class or morph alias) this source holds data for; null = any
      */
-    public function handler(string $name, Closure $export, Closure $erase): self
+    public function handler(string $name, Closure $export, Closure $erase, ?string $for = null): self
     {
-        $this->handlers[$name] = ['export' => $export, 'erase' => $erase];
+        $type = $for !== null && class_exists($for) ? (new $for)->getMorphClass() : $for;
+
+        return $this->add($name, $export, $erase, fn (PrincipalRef $ref) => $type === null || $ref->type === $type);
+    }
+
+    private function add(string $name, Closure $export, Closure $erase, Closure $matches): self
+    {
+        $this->handlers[$name] = ['export' => $export, 'erase' => $erase, 'matches' => $matches];
 
         return $this;
+    }
+
+    /**
+     * Can any registered source erase this person's data? An erasure no source can carry out
+     * (none registered, or none for this principal type) must not be reported as done (R-3).
+     */
+    public function canErase(PrincipalRef $ref): bool
+    {
+        foreach ($this->handlers as $h) {
+            if (($h['matches'])($ref)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function names(): array
@@ -179,32 +205,33 @@ class PersonalDataRegistry
     }
 
     /**
-     * Erase everything not held and not erased before (H-6), source by source.
-     * Throws on the first source that fails; sources already done stay recorded.
+     * Erase everything not held and not already erased in this erasure ($generation, H-6),
+     * source by source. Throws on the first source that fails; sources already done stay recorded.
      *
      * @return list<string> resources newly erased
      */
-    public function erase(PrincipalRef $ref, ?string $requestId = null): array
+    public function erase(PrincipalRef $ref, int $generation, ?string $requestId = null): array
     {
         $done = [];
         foreach ($this->names() as $name) {
-            array_push($done, ...$this->eraseSource($name, $ref, $requestId));
+            array_push($done, ...$this->eraseSource($name, $ref, $generation, $requestId));
         }
 
         return $done;
     }
 
     /**
-     * Run one source's erase handler. Resources that are held or already erased are skipped
-     * (the handler sees them as held); each resource it erases is recorded so it is never
-     * erased, or reported, again. Safe to retry after a failure.
+     * Run one source's erase handler. Resources that are held, or already erased in this erasure
+     * ($generation), are skipped (the handler sees them as held); each resource it erases is
+     * recorded so this erasure never erases or reports it again. A later erasure (a new
+     * generation) erases data that came back. Safe to retry after a failure.
      *
      * @return list<string> resources newly erased
      */
-    public function eraseSource(string $name, PrincipalRef $ref, ?string $requestId = null): array
+    public function eraseSource(string $name, PrincipalRef $ref, int $generation, ?string $requestId = null): array
     {
         $handler = $this->handlers[$name] ?? throw new InvalidArgumentException("Unknown personal data source '{$name}'.");
-        $erased = Erasure::query()->where($ref->columns())->pluck('resource_hash')->flip();
+        $erased = Erasure::query()->where($ref->columns())->where('generation', $generation)->pluck('resource_hash')->flip();
         $skip = fn (string $resource) => isset($erased[hash('sha256', $resource)]) || $this->holds->isHeld($ref, $resource);
 
         $new = [];
@@ -216,6 +243,7 @@ class PersonalDataRegistry
                 'resource' => $resource,
                 'resource_hash' => hash('sha256', $resource),
                 'request_id' => $requestId,
+                'generation' => $generation,
                 'erased_at' => now(),
                 'created_at' => now(),
                 'updated_at' => now(),

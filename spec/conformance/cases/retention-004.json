@@ -1,0 +1,122 @@
+{
+  "id": "retention-004",
+  "rules": [
+    "H-5"
+  ],
+  "title": "Inactivity: notice before the period ends, erasure after it",
+  "config": {
+    "retention": {
+      "inactivity": {
+        "enabled": true,
+        "period_days": 30,
+        "notice_hours": 48
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2028-01-01T00:00:00Z"
+      }
+    },
+    {
+      "op": "principal.set",
+      "args": {
+        "principal": "u1",
+        "last_activity_at": "2028-01-01T00:00:00Z"
+      }
+    },
+    {
+      "op": "data.add",
+      "args": {
+        "principal": "u1",
+        "resource": "users/1"
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 27
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": []
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 1
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": [
+          {
+            "event": "principal.inactivity_notice"
+          }
+        ]
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": []
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 1
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": []
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 1
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": [
+          {
+            "event": "principal.erased",
+            "items": [
+              "users/1"
+            ],
+            "processors": [
+              "mailer"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": []
+      }
+    },
+    {
+      "op": "consent.has",
+      "args": {
+        "principal": "u1",
+        "purpose": "account"
+      },
+      "expect": {
+        "value": false
+      }
+    }
+  ]
+}

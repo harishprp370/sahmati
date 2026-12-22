@@ -75,7 +75,9 @@ principal ref, `name`, `contact`, `added_at`, `revoked_at`.
 | `restricted_at` | Set on erasure request; processing for non-held purposes stops |
 | `anonymised_at` | |
 | `last_activity_at` | Last time the person approached the fiduciary (s.8(8), (11)); used by inactivity rule |
-| `notified_inactivity_at` | When the 48h notice was sent (Rule 8(2)) |
+| `notified_inactivity_at` | When the 48h notice was sent (Rule 8(2)); cleared by activity |
+| `inactivity_erased_at` | When the inactivity rule (H-5) erased the person. Never cleared by activity: the retention job (H-3) uses it to erase held items later |
+| `erasure_generation` | integer, starts at 0; one more for each erasure started (H-6) |
 
 ## Data request
 | Field | Type | Notes |
@@ -136,7 +138,7 @@ principal ref, `recipient_id` (processor or other fiduciary), `recipient_kind` (
 `notice_id`, `audience` (description), `created_at`; deliveries: principal ref, `channel`, `sent_at`, `acknowledged_at`.
 
 ## Erasure
-Principal ref, `resource`, `source` (the erase handler's name), `request_id` (nullable), `erased_at`. Unique per (principal, resource). Lets erasure run once per resource (H-6).
+Principal ref, `resource`, `source` (the erase handler's name), `request_id` (nullable), `generation` (the principal's `erasure_generation` when erased), `erased_at`. Unique per (principal, generation, resource). Lets each erasure erase a resource once (H-6).
 
 ## Marker
 `key` (unique), `at`. Records one-time job actions so they are not repeated (e.g. `retention.due` per withdrawal).

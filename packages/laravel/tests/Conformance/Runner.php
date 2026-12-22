@@ -19,7 +19,7 @@ class Runner
 {
     /** Ops implemented so far. Cases using other ops are skipped. */
     public const SUPPORTED = [
-        'clock.set', 'clock.advance', 'principal.set', 'notice.publish',
+        'clock.set', 'clock.advance', 'principal.set', 'principal.touch', 'data.add', 'notice.publish',
         'consent.grant', 'consent.deny', 'consent.withdraw', 'consent.has', 'consent.state',
         'guardian.add', 'config.validate',
         'request.open', 'request.complete', 'request.reject', 'log.process', 'hold.add', 'jobs.deadlines', 'jobs.retention', 'breach.record',
@@ -30,6 +30,9 @@ class Runner
 
     private array $saved = [];
 
+    /** The spec's test data source (README): resources added with data.add, by "type:id". @var array<string, list<string>> */
+    private array $records = [];
+
     public function __construct()
     {
         // Laravel matches listeners by class or interface, not parent class, so listen to all.
@@ -38,6 +41,24 @@ class Runner
                 $this->captured[] = $payload[0];
             }
         });
+
+        Sahmati::personalData()->handler(
+            'records',
+            export: fn (PrincipalRef $ref) => $this->records["{$ref->type}:{$ref->id}"] ?? [],
+            erase: function (PrincipalRef $ref, \Closure $skip) {
+                $key = "{$ref->type}:{$ref->id}";
+                $out = [];
+                foreach ($this->records[$key] ?? [] as $resource) {
+                    if (! $skip($resource)) {
+                        $out[] = $resource;
+                    }
+                }
+                $this->records[$key] = array_values(array_diff($this->records[$key] ?? [], $out));
+
+                return $out;
+            },
+            for: 'user',
+        );
     }
 
     public static function unsupportedOps(array $case): array
@@ -67,6 +88,8 @@ class Runner
                 'clock.set' => Carbon::setTestNow(Carbon::parse($a['at'])),
                 'clock.advance' => Carbon::setTestNow(now()->addHours($a['hours'] ?? 0)->addDays($a['days'] ?? 0)),
                 'principal.set' => Sahmati::principals()->set($this->ref($a['principal']), array_intersect_key($a, array_flip(['is_child', 'last_activity_at'])))->toArray(),
+                'principal.touch' => Sahmati::principals()->touch($this->ref($a['principal']))->toArray(),
+                'data.add' => $this->addRecord($this->ref($a['principal']), $a['resource']),
                 'notice.publish' => Sahmati::notices()->publish($a['purpose_keys'], $a['overrides'] ?? [])->toArray(),
                 'consent.grant' => Sahmati::consents()->grant($this->ref($a['principal']), $a['purpose'], $this->options($a))->toArray(),
                 'consent.deny' => Sahmati::consents()->deny($this->ref($a['principal']), $a['purpose'], $this->options($a))->toArray(),
@@ -158,6 +181,13 @@ class Runner
         foreach ($want as $i => $w) {
             $this->partial($w, $actual[$i], "{$where}[{$i}]");
         }
+    }
+
+    private function addRecord(PrincipalRef $ref, string $resource): null
+    {
+        $this->records["{$ref->type}:{$ref->id}"][] = $resource;
+
+        return null;
     }
 
     private function events(): array

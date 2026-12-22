@@ -20,7 +20,8 @@ export const consent = (r: Selectable<T.ConsentTable>): Consent => dates({ ...r 
 
 export type PrincipalState = Omit<Selectable<T.PrincipalStateTable>, 'is_child'> & { is_child: boolean };
 export const principalState = (r: Selectable<T.PrincipalStateTable>): PrincipalState =>
-  dates({ ...r, is_child: Boolean(r.is_child) }, [...BASE, 'restricted_at', 'anonymised_at', 'last_activity_at', 'notified_inactivity_at']);
+  dates({ ...r, is_child: Boolean(r.is_child), erasure_generation: Number(r.erasure_generation ?? 0) },
+    [...BASE, 'restricted_at', 'anonymised_at', 'last_activity_at', 'notified_inactivity_at', 'inactivity_erased_at']);
 
 export type Guardian = Selectable<T.GuardianTable>;
 export const guardian = (r: Selectable<T.GuardianTable>): Guardian => dates({ ...r }, [...BASE, 'verified_at']);

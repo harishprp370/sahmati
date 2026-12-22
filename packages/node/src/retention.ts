@@ -1,4 +1,5 @@
 import { type Context, insertOnce, stamps } from './context.js';
+import { ErrorCode, SahmatiError } from './errors.js';
 import type { Holds } from './holds.js';
 import type { PersonalData } from './personal-data.js';
 import type { Principals } from './principals.js';
@@ -37,13 +38,13 @@ export class Retention {
       const statuses = (await requests.execute()).map((r) => r.status);
       const open = statuses.some((s) => !['completed', 'rejected'].includes(s));
       const completed = statuses.includes('completed');
-      if (open || (!completed && !state.notified_inactivity_at)) continue;
+      if (open || (!completed && !state.inactivity_erased_at)) continue;
 
       // Erase-once (H-6): only items released since, never repeated. One failing source must not
       // stop the job for everyone; it is retried on the next run.
       let erased: string[];
       try {
-        erased = await this.personalData.erase(ref);
+        erased = await this.personalData.erase(ref, Number(state.erasure_generation ?? 0));
       } catch (error) {
         this.ctx.events.reportError(error);
         continue;
@@ -117,11 +118,25 @@ export class Retention {
       const earliest = addHours(new Date(state.notified_inactivity_at), this.noticeHours());
       if (now < eraseAt || now < earliest) continue;
       const ref = refOf(state);
-      await this.principals.set(ref, { restricted_at: now });
+      if (!this.personalData.canErase(ref)) {
+        this.ctx.events.reportError(new SahmatiError(ErrorCode.NO_ERASURE_SOURCE,
+          `Inactivity erasure skipped: no registered personal data source can erase data of principal type '${ref.type}'.`));
+        continue;
+      }
+      // Claim the person first, so two servers running this job never both erase and emit. The
+      // claim is the explicit inactivity marker (H-3 picks up held items later) and starts a new
+      // erasure generation (H-6). It fails if the person came back since the scan.
+      const claimed = await this.ctx.db.updateTable('principal_states')
+        .set((eb) => ({ restricted_at: iso(now), inactivity_erased_at: iso(now), updated_at: iso(now), erasure_generation: eb('erasure_generation', '+', 1) }))
+        .where('id', '=', state.id).where('restricted_at', 'is', null).where('anonymised_at', 'is', null)
+        .where('notified_inactivity_at', '=', state.notified_inactivity_at).where('last_activity_at', '=', state.last_activity_at!)
+        .executeTakeFirst();
+      if (Number(claimed.numUpdatedRows) !== 1) continue;
+      const generation = (await this.principals.state(ref))?.erasure_generation ?? 0;
       await this.personalData.runBeforeErase(ref);
       let erased: string[] = [];
       try {
-        erased = await this.personalData.erase(ref);
+        erased = await this.personalData.erase(ref, generation);
       } catch (error) {
         this.ctx.events.reportError(error);   // the rest is erased by eraseReleased() on a later run
       }

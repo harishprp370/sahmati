@@ -20,6 +20,15 @@ Run `php artisan sahmati:install` (or `vendor:publish --tag=sahmati-migrations`)
 - New indexes: `consents (principal_type, principal_id, purpose_key, at)` and `data_requests (status, due_at)`.
 - A scale test (`pest --group=slow`, run in CI) checks the retention run and `has()` stay bounded with 100,000 people.
 
+### Fixed (parity with the Node review)
+- An erasure request completed, and `PrincipalErased` fired, when no registered source could erase for that principal type (none registered, an HTTP source with only an export URL, or sources for another type). `complete()` now throws `SahmatiException` with code `NO_ERASURE_SOURCE` and the request stays open; the inactivity job skips such people and reports the error. New `personalData()->canErase($ref)`; `handler()` takes an optional `for:` principal type.
+- A second erasure request erased nothing when the data had come back after the first (an anonymised row filled in again). Erase-once (H-6) is now per erasure: `principal_states.erasure_generation` goes up each time an erasure starts and `erasures.generation` records which one erased a resource; retries and later retention runs stay in the same erasure. `personalData()->erase()` and `eraseSource()` take the generation.
+- After an inactivity erasure with held items, `touch()` stopped the held items from ever being erased. Inactivity erasure now sets an explicit `principal_states.inactivity_erased_at`, which activity does not clear. Restricted people no longer get an inactivity notice.
+- Two servers running the retention job at once could both send the inactivity notice or both erase and dispatch `PrincipalErased`. Both steps now claim the person with a conditional update first.
+- `requests()->open()` saves an erasure request and its restriction in one transaction and dispatches events after commit.
+- `update_sahmati_tables_0_2` adds the columns above and replaces the erasures unique key with one that includes the generation.
+- Conformance: the runner supports the new spec ops `data.add` and `principal.touch` and passes the 7 new cases (24 in all).
+
 ### Development (review, phase 4: tooling)
 - Static analysis with Larastan at level 6 (`composer analyse`) and code style with Pint, laravel preset (`composer format`, `composer format:test`). CI runs both, plus `composer validate --strict`, and a `--prefer-lowest` test run on PHP 8.2 / Laravel 11.
 - Models have `@property` docblocks for every column, so IDEs and static analysis in your app see their types. Controllers, relations and collection-returning methods have return types.

@@ -63,19 +63,25 @@ class RequestManager
         }
         $ref = PrincipalRef::from($principal);
 
-        $request = DataRequest::query()->create($ref->columns() + [
-            'type' => $type,
-            'status' => 'open',
-            'actor' => $actor,
-            'identity_method' => $identityMethod,
-            'details' => $details ?: null,
-            'due_at' => now()->addDays($this->responseDays()),
-        ]);
+        // The request and the restriction are saved together (R-2); events go out after commit.
+        $request = DB::transaction(function () use ($ref, $type, $actor, $identityMethod, $details) {
+            $request = DataRequest::query()->create($ref->columns() + [
+                'type' => $type,
+                'status' => 'open',
+                'actor' => $actor,
+                'identity_method' => $identityMethod,
+                'details' => $details ?: null,
+                'due_at' => now()->addDays($this->responseDays()),
+            ]);
+            if ($type === 'erasure') {
+                $this->principals->set($ref, ['restricted_at' => now()]);   // R-2
+            }
+
+            return $request;
+        });
 
         $this->events->dispatch(new RequestOpened($ref, $request));
-
         if ($type === 'erasure') {
-            $this->principals->set($ref, ['restricted_at' => now()]);   // R-2
             $this->events->dispatch(new PrincipalRestricted($ref, $request));
         }
 
@@ -105,6 +111,12 @@ class RequestManager
             throw SahmatiException::make(SahmatiException::REQUEST_CLOSED, "Request {$request->id} is already {$request->status}.");
         }
         if ($request->type === 'erasure') {
+            $ref = new PrincipalRef($request->principal_type, $request->principal_id);
+            if (! $this->personalData->canErase($ref)) {
+                throw SahmatiException::make(SahmatiException::NO_ERASURE_SOURCE,
+                    "No registered personal data source can erase data of principal type '{$ref->type}'; the request stays open.");
+            }
+
             return $this->startErasure($request, $response);
         }
 
@@ -164,11 +176,18 @@ class RequestManager
 
         // Processors need to know who to erase. Capture that once, before anything is erased,
         // and keep it (encrypted) so a retry doesn't read it from data that's already anonymised.
-        if (! array_key_exists('identifiers', $progress)) {
+        $first = ! array_key_exists('identifiers', $progress);
+        if ($first) {
             $progress['identifiers'] = $notifier->capture($ref);
-            $request->update(['progress' => $progress]);
         } else {
             $notifier->restore($ref, (array) $progress['identifiers']);
+        }
+        // Each request is a new erasure (H-6); retries keep its generation.
+        if (! isset($progress['generation'])) {
+            $progress['generation'] = $first
+                ? $this->principals->startErasure($ref)
+                : (int) $this->principals->state($ref)?->erasure_generation;
+            $request->update(['progress' => $progress]);
         }
 
         $failure = null;
@@ -177,7 +196,7 @@ class RequestManager
                 continue;
             }
             try {
-                $this->personalData->eraseSource($name, $ref, $request->id);
+                $this->personalData->eraseSource($name, $ref, (int) $progress['generation'], $request->id);
                 $progress['sources'][$name] = ['status' => 'done', 'at' => now()->toIso8601ZuluString()];
             } catch (Throwable $e) {
                 $progress['sources'][$name] = ['status' => 'failed', 'error' => Str::limit($e->getMessage(), 500), 'at' => now()->toIso8601ZuluString()];

@@ -1,0 +1,102 @@
+{
+  "id": "retention-003",
+  "rules": [
+    "H-3",
+    "H-6",
+    "H-1"
+  ],
+  "title": "Held items are erased once their hold ends, and only once",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "log.process",
+      "args": {
+        "principal": "u1",
+        "action": "create",
+        "purpose": "account",
+        "resource": "orders/1"
+      }
+    },
+    {
+      "op": "data.add",
+      "args": {
+        "principal": "u1",
+        "resource": "orders/1"
+      }
+    },
+    {
+      "op": "data.add",
+      "args": {
+        "principal": "u1",
+        "resource": "users/1"
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "erasure",
+        "identity_method": "session"
+      },
+      "save": "r1"
+    },
+    {
+      "op": "request.complete",
+      "args": {
+        "request": "$r1.id"
+      },
+      "expect": {
+        "ok": true,
+        "events": [
+          {
+            "event": "principal.erased",
+            "items": [
+              "users/1"
+            ],
+            "processors": [
+              "mailer"
+            ]
+          },
+          "request.completed"
+        ]
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": []
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 366
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": [
+          {
+            "event": "principal.erased",
+            "items": [
+              "orders/1"
+            ],
+            "processors": []
+          }
+        ]
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": []
+      }
+    }
+  ]
+}

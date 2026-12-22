@@ -12,6 +12,7 @@ use Carbon\CarbonInterface;
  * @property string $resource
  * @property string $resource_hash
  * @property string|null $request_id
+ * @property int $generation
  * @property CarbonInterface $erased_at
  */
 class Erasure extends Model
@@ -20,5 +21,6 @@ class Erasure extends Model
 
     protected $casts = [
         'erased_at' => 'datetime',
+        'generation' => 'integer',
     ];
 }

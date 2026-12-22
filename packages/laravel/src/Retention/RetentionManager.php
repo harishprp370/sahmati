@@ -7,9 +7,11 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
+use Sahmati\Laravel\Consent\ConsentMemo;
 use Sahmati\Laravel\Events\InactivityNotice;
 use Sahmati\Laravel\Events\PrincipalErased;
 use Sahmati\Laravel\Events\RetentionDue;
+use Sahmati\Laravel\Exceptions\SahmatiException;
 use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Models\Consent;
 use Sahmati\Laravel\Models\DataRequest;
@@ -62,13 +64,13 @@ class RetentionManager
             $requests = DataRequest::query()->where($ref->columns())->where('type', 'erasure');
             $open = (clone $requests)->whereNotIn('status', ['completed', 'rejected'])->exists();
             $completed = (clone $requests)->where('status', 'completed')->exists();
-            if ($open || (! $completed && $state->notified_inactivity_at === null)) {
+            if ($open || (! $completed && $state->inactivity_erased_at === null)) {
                 continue;
             }
 
             // Erase-once (H-6): only resources whose hold has ended since and that weren't erased yet.
             try {
-                $erased = $this->personalData->erase($ref);
+                $erased = $this->personalData->erase($ref, $state->erasure_generation);
             } catch (\Throwable $e) {
                 report($e);   // one failing source must not stop the job for everyone; retried next run
 
@@ -148,10 +150,15 @@ class RetentionManager
         $count = 0;
         $noticeHours = max(48, (int) $this->config->get('sahmati.retention.inactivity.notice_hours', 48));
 
-        $candidates = $this->inactiveCandidates(now()->addHours($noticeHours), fn ($q) => $q->whereNull('notified_inactivity_at'));
+        $candidates = $this->inactiveCandidates(now()->addHours($noticeHours), fn ($q) => $q->whereNull('notified_inactivity_at')->whereNull('restricted_at'));
         foreach ($candidates as [$state, $eraseAt]) {
             if ($state->notified_inactivity_at === null && now()->gte($eraseAt->subHours($noticeHours))) {
-                $state->update(['notified_inactivity_at' => now()]);
+                // Claimed with a conditional update, so two servers never both send the notice.
+                $won = PrincipalState::query()->whereKey($state->getKey())->whereNull('notified_inactivity_at')
+                    ->update(['notified_inactivity_at' => now(), 'updated_at' => now()]);
+                if ($won !== 1) {
+                    continue;
+                }
                 $this->events->dispatch(new InactivityNotice(new PrincipalRef($state->principal_type, $state->principal_id), $eraseAt));
                 $count++;
             }
@@ -178,10 +185,28 @@ class RetentionManager
             $earliest = CarbonImmutable::instance($state->notified_inactivity_at)->addHours($noticeHours);
             if (now()->gte($eraseAt) && now()->gte($earliest)) {
                 $ref = new PrincipalRef($state->principal_type, $state->principal_id);
-                $state->update(['restricted_at' => now()]);
+                if (! $this->personalData->canErase($ref)) {
+                    report(SahmatiException::make(SahmatiException::NO_ERASURE_SOURCE,
+                        "Inactivity erasure skipped: no registered personal data source can erase data of principal type '{$ref->type}'."));
+
+                    continue;
+                }
+                // Claim the person first, so two servers never both erase and emit. The claim is
+                // the explicit inactivity marker (H-3 erases held items later, even after new
+                // activity) and starts a new erasure generation (H-6). It fails if they came back.
+                $won = PrincipalState::query()->whereKey($state->getKey())
+                    ->whereNull('restricted_at')->whereNull('anonymised_at')
+                    ->where('notified_inactivity_at', $state->notified_inactivity_at)
+                    ->where('last_activity_at', $state->last_activity_at)
+                    ->increment('erasure_generation', 1, ['restricted_at' => now(), 'inactivity_erased_at' => now(), 'updated_at' => now()]);
+                if ($won !== 1) {
+                    continue;
+                }
+                $state->refresh();
+                ConsentMemo::forgetFor($state);
                 app(ProcessorNotifier::class)->capture($ref);   // before the data is gone
                 try {
-                    $erased = $this->personalData->erase($ref);
+                    $erased = $this->personalData->erase($ref, $state->erasure_generation);
                 } catch (\Throwable $e) {
                     report($e);   // what's left is erased by eraseReleased() on a later run
                     $erased = [];

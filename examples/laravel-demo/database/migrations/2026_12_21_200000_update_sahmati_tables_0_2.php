@@ -8,7 +8,9 @@ use Illuminate\Support\Str;
 
 // Additive changes after sahmati/laravel 0.1.0 (spec/data-model.md):
 // - one Rule 8(3) log hold per resource (holds.resource), replacing the growing scope array;
-// - indexes for the consent check and the deadline job.
+// - indexes for the consent check and the deadline job;
+// - principal_states.inactivity_erased_at (H-5) and erasure generations (H-6): erase-once is per
+//   erasure, so a later erasure request erases data that came back.
 return new class extends Migration
 {
     private function t(string $name): string
@@ -65,10 +67,35 @@ return new class extends Migration
         Schema::table($this->t('data_requests'), function (Blueprint $table) {
             $table->index(['status', 'due_at'], $this->t('data_requests').'_status_due_index');
         });
+
+        Schema::table($this->t('principal_states'), function (Blueprint $table) {
+            $table->dateTime('inactivity_erased_at')->nullable();
+            $table->unsignedInteger('erasure_generation')->default(0);
+        });
+        Schema::table($this->t('erasures'), function (Blueprint $table) {
+            $table->unsignedInteger('generation')->default(0);
+        });
+        // 0.1.0's unique key had no generation; its name depends on the version that created it.
+        $old = collect(Schema::getIndexes($this->t('erasures')))
+            ->first(fn (array $i) => $i['unique'] && ! $i['primary'] && $i['columns'] === ['principal_type', 'principal_id', 'resource_hash']);
+        Schema::table($this->t('erasures'), function (Blueprint $table) use ($old) {
+            if ($old !== null) {
+                $table->dropUnique($old['name']);
+            }
+            $table->unique(['principal_type', 'principal_id', 'generation', 'resource_hash'], $this->t('erasures').'_generation');
+        });
     }
 
     public function down(): void
     {
+        Schema::table($this->t('erasures'), function (Blueprint $table) {
+            $table->dropUnique($this->t('erasures').'_generation');
+            $table->dropColumn('generation');
+            $table->unique(['principal_type', 'principal_id', 'resource_hash'], $this->t('erasures').'_once');
+        });
+        Schema::table($this->t('principal_states'), function (Blueprint $table) {
+            $table->dropColumn(['inactivity_erased_at', 'erasure_generation']);
+        });
         Schema::table($this->t('data_requests'), function (Blueprint $table) {
             $table->dropIndex($this->t('data_requests').'_status_due_index');
         });

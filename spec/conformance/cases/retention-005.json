@@ -1,0 +1,123 @@
+{
+  "id": "retention-005",
+  "rules": [
+    "H-5",
+    "H-3"
+  ],
+  "title": "Items held at an inactivity erasure are erased later, even after new activity",
+  "config": {
+    "retention": {
+      "inactivity": {
+        "enabled": true,
+        "period_days": 30,
+        "notice_hours": 48
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2028-01-01T00:00:00Z"
+      }
+    },
+    {
+      "op": "log.process",
+      "args": {
+        "principal": "u1",
+        "action": "create",
+        "purpose": "account",
+        "resource": "orders/1"
+      }
+    },
+    {
+      "op": "principal.set",
+      "args": {
+        "principal": "u1",
+        "last_activity_at": "2028-01-01T00:00:00Z"
+      }
+    },
+    {
+      "op": "data.add",
+      "args": {
+        "principal": "u1",
+        "resource": "orders/1"
+      }
+    },
+    {
+      "op": "data.add",
+      "args": {
+        "principal": "u1",
+        "resource": "users/1"
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 28
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": [
+          "principal.inactivity_notice"
+        ]
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 2
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": [
+          {
+            "event": "principal.erased",
+            "items": [
+              "users/1"
+            ],
+            "processors": [
+              "mailer"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "principal.touch",
+      "args": {
+        "principal": "u1"
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 400
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": [
+          {
+            "event": "principal.erased",
+            "items": [
+              "orders/1"
+            ],
+            "processors": []
+          }
+        ]
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": []
+      }
+    }
+  ]
+}

@@ -25,6 +25,19 @@ class PrincipalManager
         return PrincipalState::query()->updateOrCreate(PrincipalRef::from($principal)->columns(), $attributes);
     }
 
+    /**
+     * Start a new erasure for the person (H-6): the erasure generation goes up by one, so data
+     * that came back after an earlier erasure is erased again. Returns the new generation.
+     */
+    public function startErasure(Eloquent|PrincipalRef|array $principal): int
+    {
+        $ref = PrincipalRef::from($principal);
+        $this->set($ref, []);
+        PrincipalState::query()->where($ref->columns())->increment('erasure_generation');
+
+        return (int) $this->state($ref)?->erasure_generation;
+    }
+
     public function markChild(Eloquent|PrincipalRef|array $principal, bool $isChild = true): PrincipalState
     {
         return $this->set($principal, ['is_child' => $isChild]);

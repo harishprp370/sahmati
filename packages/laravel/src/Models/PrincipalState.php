@@ -13,6 +13,8 @@ use Sahmati\Laravel\Consent\ConsentMemo;
  * @property CarbonInterface|null $anonymised_at
  * @property CarbonInterface|null $last_activity_at
  * @property CarbonInterface|null $notified_inactivity_at
+ * @property CarbonInterface|null $inactivity_erased_at
+ * @property int $erasure_generation
  */
 class PrincipalState extends Model
 {
@@ -24,6 +26,8 @@ class PrincipalState extends Model
         'anonymised_at' => 'datetime',
         'last_activity_at' => 'datetime',
         'notified_inactivity_at' => 'datetime',
+        'inactivity_erased_at' => 'datetime',
+        'erasure_generation' => 'integer',
     ];
 
     protected static function booted(): void

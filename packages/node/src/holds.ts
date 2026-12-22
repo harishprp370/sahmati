@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type Context, type Db, stamps } from './context.js';
+import { type Context, type Db, isDuplicate, stamps } from './context.js';
 import { type Hold, hold as toHold } from './records.js';
 import { iso, json, type PrincipalLike, type PrincipalRef, principalColumns, principalRef } from './support.js';
 
@@ -72,7 +72,7 @@ export class Holds {
     try {
       await db.insertInto('holds').values(row).execute();
     } catch (error) {
-      if (!/unique|duplicate|constraint/i.test(String((error as Error)?.message ?? error))) throw error;
+      if (!isDuplicate(error)) throw error;
       await extend();   // another log created it first
     }
   }

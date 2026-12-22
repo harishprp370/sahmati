@@ -17,6 +17,23 @@ async function runCase(c: any): Promise<void> {
   const config = deepMerge(base.config ?? base, c.config ?? {});
   const s = createSahmati({ db: sqliteDb(), config, clock: { now: () => now }, encryptionKey: 'test-key', skipValidation: true });
   await s.migrate();
+  // The spec's test data source (spec/conformance/README.md): resources added with data.add,
+  // for principal type "user" only; erase removes the ones not skipped.
+  const records = new Map<string, Set<string>>();
+  const held = (r: PrincipalRef) => records.get(`${r.type}:${r.id}`) ?? new Set<string>();
+  s.personalData.register('records', {
+    principalType: 'user',
+    export: (r) => [...held(r)],
+    erase: async (r, skip) => {
+      const out: string[] = [];
+      for (const resource of [...held(r)]) {
+        if (await skip(resource)) continue;
+        held(r).delete(resource);
+        out.push(resource);
+      }
+      return out;
+    },
+  });
   let captured: SahmatiEvent[] = [];
   s.on('*', (e) => void captured.push(e));
   const saved: Record<string, any> = {};
@@ -37,6 +54,13 @@ async function runCase(c: any): Promise<void> {
         case 'clock.set': now = new Date(a.at); break;
         case 'clock.advance': now = new Date(now.getTime() + ((a.hours ?? 0) + (a.days ?? 0) * 24) * 3_600_000); break;
         case 'principal.set': data = await s.principals.set(ref(a.principal), pick(a, ['is_child', 'last_activity_at'])); break;
+        case 'principal.touch': data = await s.principals.touch(ref(a.principal)); break;
+        case 'data.add': {
+          const r = ref(a.principal);
+          records.set(`${r.type}:${r.id}`, held(r).add(a.resource));
+          data = null;
+          break;
+        }
         case 'notice.publish': data = await s.notices.publish(a.purpose_keys, a.overrides ?? {}); break;
         case 'consent.grant': data = await s.consents.grant(ref(a.principal), a.purpose, pick(a, ['actor', 'actor_ref', 'notice_id', 'source'])); break;
         case 'consent.deny': data = await s.consents.deny(ref(a.principal), a.purpose, pick(a, ['actor', 'actor_ref', 'notice_id', 'source'])); break;
@@ -114,6 +138,6 @@ async function runCase(c: any): Promise<void> {
 }
 
 describe('spec conformance', () => {
-  it('finds the cases', () => expect(cases.length).toBeGreaterThanOrEqual(16));
+  it('finds the cases', () => expect(cases.length).toBeGreaterThanOrEqual(23));
   for (const c of cases) it(`${c.id}: ${c.title}`, () => runCase(c));
 });

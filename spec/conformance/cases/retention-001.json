@@ -1,0 +1,72 @@
+{
+  "id": "retention-001",
+  "rules": [
+    "H-4"
+  ],
+  "title": "retention.due fires once after a withdrawn purpose's retention days",
+  "steps": [
+    {
+      "op": "clock.set",
+      "args": {
+        "at": "2027-06-01T10:00:00Z"
+      }
+    },
+    {
+      "op": "notice.publish",
+      "args": {
+        "purpose_keys": [
+          "marketing"
+        ]
+      }
+    },
+    {
+      "op": "consent.grant",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      }
+    },
+    {
+      "op": "consent.withdraw",
+      "args": {
+        "principal": "u1",
+        "purpose": "marketing"
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 29
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": []
+      }
+    },
+    {
+      "op": "clock.advance",
+      "args": {
+        "days": 2
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": [
+          {
+            "event": "retention.due",
+            "purpose": "marketing"
+          }
+        ]
+      }
+    },
+    {
+      "op": "jobs.retention",
+      "expect": {
+        "events": []
+      }
+    }
+  ]
+}

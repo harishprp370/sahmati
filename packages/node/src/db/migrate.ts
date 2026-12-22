@@ -84,7 +84,10 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('anonymised_at', TS)
     .addColumn('last_activity_at', TS)
     .addColumn('notified_inactivity_at', TS)
+    .addColumn('inactivity_erased_at', TS)
+    .addColumn('erasure_generation', 'integer', (c) => c.notNull().defaultTo(0))
     .execute();
+  await addMissing(any, prefix, 'principal_states', [['inactivity_erased_at', TS], ['erasure_generation', 'integer']]);
   await index('principal_states_ref', 'principal_states', ['principal_type', 'principal_id'], true);
 
   await principal(base(table('guardians')))
@@ -197,8 +200,13 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .addColumn('resource_hash', 'varchar(64)', (c) => c.notNull())
     .addColumn('request_id', 'varchar(26)')
     .addColumn('erased_at', TS, (c) => c.notNull())
+    .addColumn('generation', 'integer', (c) => c.notNull().defaultTo(0))
     .execute();
-  await index('erasures_once', 'erasures', ['principal_type', 'principal_id', 'resource_hash'], true);
+  await addMissing(any, prefix, 'erasures', [['generation', 'integer']]);
+  // Erase-once is per erasure (H-6): a later erasure may erase a resource again. 0.1.0 had a
+  // unique key without the generation; drop it.
+  await dropIndex(any, mysql, prefix, 'erasures_once', 'erasures');
+  await index('erasures_generation', 'erasures', ['principal_type', 'principal_id', 'generation', 'resource_hash'], true);
   await index('erasures_request', 'erasures', ['request_id']);
 
   await base(table('markers'))
@@ -207,6 +215,30 @@ export async function migrate(db: Kysely<SahmatiDatabase>, prefix: string): Prom
     .execute();
 
   void sql; // reserved for dialect-specific tweaks
+}
+
+/** Add columns that a 0.1.0 install lacks (integers default to 0). */
+async function addMissing(db: Kysely<any>, prefix: string, name: string, columns: [string, string][]): Promise<void> {
+  const table = (await db.introspection.getTables()).find((t) => t.name === `${prefix}${name}`);
+  if (!table) return;
+  for (const [column, type] of columns) {
+    if (table.columns.some((c) => c.name === column)) continue;
+    await db.schema.alterTable(name)
+      .addColumn(column, type as 'integer', (c) => (type === 'integer' ? c.notNull().defaultTo(0) : c)).execute();
+  }
+}
+
+/** Drop an index if it exists (MySQL needs the table name and has no IF EXISTS). */
+async function dropIndex(db: Kysely<any>, mysql: boolean, prefix: string, name: string, tableName: string): Promise<void> {
+  if (!mysql) {
+    await db.schema.dropIndex(`${prefix}${name}`).ifExists().execute();
+    return;
+  }
+  try {
+    await db.schema.dropIndex(`${prefix}${name}`).on(tableName).execute();
+  } catch (error) {
+    if ((error as { errno?: number }).errno !== 1091) throw error;   // ER_CANT_DROP_FIELD_OR_KEY: not there
+  }
 }
 
 /**
