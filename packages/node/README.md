@@ -27,7 +27,10 @@ export const sahmati = createSahmati({
     contact: 'Privacy Desk, privacy@yourapp.in, +91-80-0000-0000',
     urls: { withdraw: 'https://yourapp.in/privacy', rights: 'https://yourapp.in/privacy/requests' },
     purposes: {
-      account: { name: 'Your account', basis: 'legitimate_use', legitimate_use: 'voluntary', data_items: ['name', 'email'] },
+      account: {
+        name: 'Your account', basis: 'legitimate_use', legitimate_use: 'voluntary', data_items: ['name', 'email'],
+        description: 'We use your name and email to run your account.',
+      },
       marketing: {
         name: 'Offers and news', basis: 'consent', data_items: ['email'],
         description: 'We email you offers. You can stop any time.', retention_days: 30,
@@ -70,7 +73,7 @@ app.use(trackActivity(sahmati)); // keeps the inactivity clock current
 app.post('/newsletter', requireConsent(sahmati, 'marketing'), handler); // 403 without consent
 ```
 
-Both read `req.user` by default; pass `{ principal: (req) => ... }` to change that.
+By default both use `{ type: 'user', id: req.user.id }` and read no other field of `req.user`, so a field such as `type: 'premium'` on your user object never changes who the person is. Apps with more than one kind of user pass `{ principal: (req) => ({ type: 'admin', id: req.user.id }) }`. In your own code, pass principal refs (`{ type, id }`), not your user objects.
 
 ### JSON API (for front ends and `@sahmati/widgets`)
 

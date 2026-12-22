@@ -5,8 +5,20 @@ import type { RequestType } from './requests.js';
 import type { Sahmati } from './sahmati.js';
 import { type PrincipalLike, type PrincipalRef, principalRef, ulid } from './support.js';
 
+/**
+ * The default principal for a request: `{ type: 'user', id: req.user.id }`, or null without a
+ * signed-in user. Only the id is read, never other fields of the user object (a `type` field such
+ * as 'customer' or 'premium' must not change who the person is, review 2.8). Pass `principal` to
+ * map users yourself, e.g. `(req) => req.user && { type: 'admin', id: req.user.adminId }`.
+ */
+export function defaultPrincipal(req: Request): PrincipalRef | null {
+  const user = (req as Request & { user?: { id?: unknown } | null }).user;
+  const id = user?.id;
+  return id === undefined || id === null || id === '' ? null : { type: 'user', id: String(id) };
+}
+
 export interface ConsentGuardOptions {
-  /** Who the request is for. Default: `req.user`. Return null for guests. */
+  /** Who the request is for. Default: `defaultPrincipal` (`{ type: 'user', id: req.user.id }`). Return null for guests. */
   principal?: (req: Request) => PrincipalLike | null | undefined;
   /** What to do when consent is missing. Default: 403 JSON. */
   onDenied?: (req: Request, res: Response, purpose: string) => void;
@@ -18,7 +30,7 @@ export interface ConsentGuardOptions {
  *   app.post('/newsletter', requireConsent(sahmati, 'marketing'), handler);
  */
 export function requireConsent(sahmati: Sahmati, purpose: string, options: ConsentGuardOptions = {}): RequestHandler {
-  const who = options.principal ?? ((req: Request) => (req as Request & { user?: PrincipalLike }).user);
+  const who = options.principal ?? defaultPrincipal;
   const denied = options.onDenied ?? ((_req: Request, res: Response, p: string) => {
     res.status(403).json({ error: 'CONSENT_REQUIRED', purpose: p, withdraw_url: sahmati.config.urls.withdraw });
   });
@@ -37,13 +49,14 @@ export function requireConsent(sahmati: Sahmati, purpose: string, options: Conse
  * Writes at most once per `everyMinutes` per person in this process.
  */
 export function trackActivity(sahmati: Sahmati, options: { principal?: ConsentGuardOptions['principal']; everyMinutes?: number } = {}): RequestHandler {
-  const who = options.principal ?? ((req: Request) => (req as Request & { user?: PrincipalLike }).user);
+  const who = options.principal ?? defaultPrincipal;
   const gap = (options.everyMinutes ?? 60) * 60_000;
   const seen = new Map<string, number>();
   return (req, _res, next) => {
     const p = who(req);
     if (p) {
-      const key = `${p.type ?? 'user'}|${p.id}`;
+      const ref = principalRef(p);
+      const key = `${ref.type}|${ref.id}`;
       const last = seen.get(key) ?? 0;
       if (Date.now() - last > gap) {
         seen.set(key, Date.now());
@@ -59,7 +72,7 @@ export function trackActivity(sahmati: Sahmati, options: { principal?: ConsentGu
 // JSON API for front ends and @sahmati/widgets (spec/http.md).
 
 export interface RouterOptions {
-  /** Who is signed in. Default: `req.user`. Return null for guests. */
+  /** Who is signed in. Default: `defaultPrincipal` (`{ type: 'user', id: req.user.id }`). Return null for guests. */
   principal?: (req: Request) => PrincipalLike | null | undefined;
   /** Purposes shown in the privacy settings. Default: every consent-based purpose. */
   consentPurposes?: string[];
@@ -87,7 +100,7 @@ const ULID = /^[0-9a-hjkmnp-tv-z]{26}$/i;
  */
 export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Router {
   const router = express.Router();
-  const who = options.principal ?? ((req: Request) => (req as Request & { user?: PrincipalLike }).user ?? null);
+  const who = options.principal ?? defaultPrincipal;
   const consentPurposes = () => (options.consentPurposes ?? Object.keys(sahmati.config.purposes))
     .filter((k) => sahmati.purposes.exists(k) && sahmati.purposes.isConsentBased(k));
   const bannerPurposes = () => (options.bannerPurposes ?? [])
@@ -210,14 +223,17 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
 
   router.post('/banner', jsonOnly, handle(async (req, res) => {
     if (limited(`banner|${req.ip}`, limits?.banner)) return void res.status(429).json({ error: 'TOO_MANY_REQUESTS' });
-    const { choice, purposes } = req.body ?? {};
+    const { choice, purposes, notice_ids: noticeIds } = req.body ?? {};
     if (!['accept', 'reject', 'custom'].includes(choice)) return invalid(res, 'choice must be accept, reject or custom.');
     if (purposes !== undefined && !(Array.isArray(purposes) && purposes.every((p) => typeof p === 'string'))) return invalid(res, 'purposes must be a list of strings.');
+    if (noticeIds !== undefined && !(isPlainObject(noticeIds) && Object.values(noticeIds).every((v) => typeof v === 'string' && ULID.test(v)))) {
+      return invalid(res, 'notice_ids must map purposes to notice ids.');
+    }
     const ref = visitor(req, res);
     const offered = bannerPurposes();
     const chosen = choice === 'accept' ? offered : choice === 'reject' ? [] : offered.filter((k) => (purposes as string[] ?? []).includes(k));
     for (const key of offered) {
-      if (chosen.includes(key)) await sahmati.consents.grant(ref, key, meta(req, 'banner'));
+      if (chosen.includes(key)) await sahmati.consents.grant(ref, key, { ...meta(req, 'banner'), notice_id: (noticeIds as Record<string, string> | undefined)?.[key] ?? null });
       else await sahmati.consents.deny(ref, key, meta(req, 'banner'));
     }
     res.json(await bannerState(ref));
@@ -234,7 +250,10 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
     const purpose = String(req.params.purpose);
     if (![...consentPurposes(), ...bannerPurposes()].includes(purpose)) return void res.status(404).json({ error: 'NOT_FOUND' });
     const action = req.body?.action;
-    if (action === 'grant') await sahmati.consents.grant(ref, purpose, meta(req, 'api'));
+    const noticeId = req.body?.notice_id;
+    if (noticeId !== undefined && noticeId !== null && !(typeof noticeId === 'string' && ULID.test(noticeId))) return invalid(res, 'notice_id must be a notice id.');
+    // The notice the person was shown (review 2.9); without one, the purpose's current notice.
+    if (action === 'grant') await sahmati.consents.grant(ref, purpose, { ...meta(req, 'api'), notice_id: noticeId ?? null });
     else if (action === 'deny') await sahmati.consents.deny(ref, purpose, meta(req, 'api'));
     else if (action === 'withdraw') await sahmati.consents.withdraw(ref, purpose, meta(req, 'api'));
     else return invalid(res, 'action must be grant, withdraw or deny.');
@@ -277,6 +296,10 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
   }));
 
   return router;
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 function readCookie(req: Request, name: string): string | null {

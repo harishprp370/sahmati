@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A grant sends the notice the person was shown: `<sahmati-consents>` passes the purpose's `notice_id` and `<sahmati-banner>` passes `notice_ids`, so the server records that notice even if a newer one was published meanwhile. `SahmatiClient.setConsent(purpose, action, noticeId?)` and `saveBanner(choice, purposes, noticeIds?)` take them as optional arguments.
 - Packaging: `prepack` builds `dist/` before `npm pack`/`npm publish`. CommonJS users get CommonJS types (`.d.cts`, split `exports` conditions), checked with publint and are-the-types-wrong in CI. Tag `widgets-v*` publishes to npm with provenance.
 
 ## 0.1.0 (unreleased)

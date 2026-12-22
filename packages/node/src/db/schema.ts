@@ -25,6 +25,8 @@ export interface NoticeTable extends Base {
 export interface ConsentTable extends Base, Principal {
   purpose_key: string; notice_id: string | null; action: string; actor: string; actor_ref: string | null;
   source: string | null; ip: string | null; user_agent: string | null; at: string;
+  /** 1, 2, 3 … per person and purpose, unique: orders the records (C-3) and guards concurrent writes. Null on rows from before schema step 8. */
+  seq: number | null;
 }
 export interface PrincipalStateTable extends Base, Principal {
   is_child: number; restricted_at: string | null; anonymised_at: string | null;

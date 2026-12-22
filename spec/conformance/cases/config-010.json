@@ -1,0 +1,24 @@
+{
+  "id": "config-010",
+  "rules": [
+    "C-7",
+    "Rule 12"
+  ],
+  "title": "child_exemption must name the Fourth Schedule",
+  "config": {
+    "purposes": {
+      "ads_tracking": {
+        "child_exemption": "yes"
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "config.validate",
+      "expect": {
+        "ok": false,
+        "error": "INVALID_CONFIG"
+      }
+    }
+  ]
+}

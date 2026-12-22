@@ -52,6 +52,7 @@ Declared in config, synced to the table on install/deploy (`sahmati:sync` / `sah
 | `source` | enum `web` \| `app` \| `api` \| `offline` \| `import` | |
 | `ip`, `user_agent` | string \| null | |
 | `at` | timestamp | |
+| `seq` | int \| null | 1, 2, 3 … per (principal, purpose), unique; orders the records (C-3). Null on records from before it existed |
 
 Rows MUST NOT be updated or deleted except by consent-record retention (default 7 years after the last action for that principal + purpose), and except that an erasure clears `ip` and `user_agent` (H-7).
 

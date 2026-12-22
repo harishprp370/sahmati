@@ -2,10 +2,13 @@
 
 // The Node review's section 2 and item 1.9, applied to both packages so they stay equal.
 
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Sahmati\Laravel\Consent\ConsentMemo;
 use Sahmati\Laravel\Facades\Sahmati;
 use Sahmati\Laravel\Models\Consent;
 use Sahmati\Laravel\Models\DataRequest;
@@ -104,4 +107,48 @@ it('2.7: notice versions are unique per locale and purposes', function () {
         ->and($a->toArray())->not->toHaveKey('scope_hash');
     expect(fn () => Notice::query()->create($a->only(['purpose_keys', 'locale', 'body', 'data_items', 'withdraw_url', 'rights_url', 'complaint_info', 'contact']) + ['version' => 2, 'scope_hash' => $a->scope_hash]))
         ->toThrow(UniqueConstraintViolationException::class);
+});
+
+it('2.10: the latest record is the last one written, whatever the server clock says', function () {
+    Sahmati::notices()->publish(['marketing']);
+    $ref = new PrincipalRef('user', '1');
+    Sahmati::consents()->grant($ref, 'marketing');
+    Carbon::setTestNow(now()->subHour());   // a server whose clock is an hour behind
+    expect(Sahmati::consents()->withdraw($ref, 'marketing'))->not->toBeNull()
+        ->and(Sahmati::consents()->state($ref, 'marketing'))->toBe('withdrawn');
+    app(ConsentMemo::class)->flush();
+    expect(Sahmati::consents()->has($ref, 'marketing'))->toBeFalse()
+        ->and(Consent::query()->orderBy('seq')->pluck('seq')->all())->toBe([1, 2]);
+});
+
+it('2.11: has() reports errors instead of hiding them', function () {
+    $reported = [];
+    app(ExceptionHandler::class)->reportable(function (Throwable $e) use (&$reported) {
+        $reported[] = $e;
+    });
+    Schema::drop('sahmati_consents');
+    expect(Sahmati::consents()->has(new PrincipalRef('user', '1'), 'marketing'))->toBeFalse()
+        ->and($reported)->toHaveCount(1);
+});
+
+it('2.12: child_exemption must name the Fourth Schedule, and a blank one is no exemption', function () {
+    config()->set('sahmati.purposes.ads_tracking.child_exemption', 'yes');
+    expect(implode(' ', Sahmati::validateConfig()))->toContain('child_exemption');
+    config()->set('sahmati.purposes.ads_tracking.child_exemption', 'Fourth Schedule, Part A, item 4');
+    expect(Sahmati::validateConfig())->toBe([]);
+    config()->set('sahmati.purposes.ads_tracking.child_exemption', '');
+    expect(Sahmati::purposes()->blockedForChildren('ads_tracking'))->toBeTrue();
+});
+
+it('2.14: a second withdrawal of the same grant is refused by the database', function () {
+    Sahmati::notices()->publish(['marketing']);
+    $ref = new PrincipalRef('user', '1');
+    $grant = Sahmati::consents()->grant($ref, 'marketing');
+    // Another server saved its withdrawal right after this one read the grant:
+    Consent::query()->create($ref->columns() + ['purpose_key' => 'marketing', 'notice_id' => $grant->notice_id,
+        'action' => 'withdraw', 'actor' => 'self', 'source' => 'web', 'at' => now(), 'seq' => 2]);
+    expect(fn () => Consent::query()->create($ref->columns() + ['purpose_key' => 'marketing', 'notice_id' => $grant->notice_id,
+        'action' => 'withdraw', 'actor' => 'self', 'source' => 'web', 'at' => now(), 'seq' => 2]))
+        ->toThrow(UniqueConstraintViolationException::class);
+    expect(Sahmati::consents()->withdraw($ref, 'marketing'))->toBeNull();
 });

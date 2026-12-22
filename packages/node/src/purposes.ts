@@ -39,10 +39,14 @@ export class Purposes {
     return this.get(key).basis === 'consent';
   }
 
+  /** Has a Fourth Schedule exemption (Rule 12): a blank value is no exemption. */
+  isChildExempt(key: string): boolean {
+    return String(this.get(key).child_exemption ?? '').trim() !== '';
+  }
+
   /** Child-blocked and not exempt (s.9(3), C-8). */
   blockedForChildren(key: string): boolean {
-    const p = this.get(key);
-    return Boolean(p.child_blocked) && !p.child_exemption;
+    return Boolean(this.get(key).child_blocked) && !this.isChildExempt(key);
   }
 
   /** Processors that work on this purpose (s.6(6), C-9). */

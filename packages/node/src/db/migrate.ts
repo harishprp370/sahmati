@@ -18,7 +18,7 @@ function principal(t: Builder): Builder {
 }
 
 /** The schema this version of Sahmati expects: the number of the last step below. */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 interface Step {
   version: number;
@@ -83,6 +83,13 @@ const STEPS: Step[] = [
     await addNullable(db, 'notices', [['scope_hash', 'varchar(64)']]);
     await backfillScopeHash(db);
     await index('notices_scope_version', 'notices', ['scope_hash', 'version'], true);
+  } },
+  // Consent records ordered by a per-person sequence, not the app server's clock (review 2.10), and
+  // a unique key so two concurrent withdrawals can't both be saved (2.14). Older rows keep null,
+  // which sorts before every new row; nulls never conflict in a unique index.
+  { version: 8, run: async ({ db, index }) => {
+    await addNullable(db, 'consents', [['seq', 'integer']]);
+    await index('consents_seq', 'consents', ['principal_type', 'principal_id', 'purpose_key', 'seq'], true);
   } },
 ];
 

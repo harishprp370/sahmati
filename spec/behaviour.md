@@ -12,13 +12,13 @@ Each rule has an ID. Conformance cases reference these IDs.
 ## Consent
 - **C-1** `grant`, `deny` and `withdraw` each append a record; nothing is updated.
 - **C-2** `grant` MUST reference a published notice that covers the purpose. If none is given, the current notice is used; if there is none, `grant` MUST fail.
-- **C-3** Consent state for (principal, purpose) = the action of the latest record. `granted` only if that action is `grant`.
+- **C-3** Consent state for (principal, purpose) = the action of the latest record. `granted` only if that action is `grant`. Records are ordered by `seq`, a counter per (principal, purpose) that each new record sets to the latest record's `seq` + 1 under a unique key, not by the server clock: with clock skew between servers, a withdrawal must still follow the grant it withdraws. Two writes at once cannot both follow the same record: the one that loses reads the latest record again (so a second concurrent withdrawal finds nothing to withdraw, C-5). Records from before `seq` existed have none and sort before every record that has one, then by `at`.
 - **C-4** `has(purpose)` returns:
   - `true` for `legitimate_use` purposes (unless the principal is restricted, see R-2);
   - for `consent` purposes, `true` only if the state is `granted`.
 - **C-5** `withdraw` on a purpose that is not granted is a no-op returning the current state (no record).
 - **C-6** Granting a purpose with `basis = legitimate_use` MUST fail (nothing to consent to).
-- **C-7** If the principal `is_child`, `grant` MUST have `actor = guardian` with a verified guardian (`verified_at` set) unless the purpose has `child_exemption`.
+- **C-7** If the principal `is_child`, `grant` MUST have `actor = guardian` with a verified guardian (`verified_at` set) unless the purpose has `child_exemption`. `child_exemption` names the Fourth Schedule entry (Rule 12) and must contain the words "Fourth Schedule"; config validation fails otherwise, and a blank value is no exemption.
 - **C-8** If the principal `is_child` and the purpose is `child_blocked` without `child_exemption`, `has()` MUST return `false` and `grant` MUST fail (s.9(3)).
 - **C-9** Withdrawal MUST emit `consent.withdrawn`, listing the processors whose `purposes` include the purpose (s.6(6)).
 - **C-10** `deny` while the state is `granted` is a withdrawal: it MUST record `withdraw` (not `deny`) and emit `consent.withdrawn` as in C-9. Otherwise people who untick a box or press Reject after accepting would withdraw without processors being told (s.6(4), s.6(6)).
@@ -26,7 +26,7 @@ Each rule has an ID. Conformance cases reference these IDs.
 ## Guard
 - **G-1** The guard (middleware) allows the request only if `has(purpose)` is true for the current principal.
 - **G-2** With no authenticated principal, the guard denies (`401`/`403`, port's idiom).
-- **G-3** If the consent store cannot be read, behaviour follows `consent.on_failure` (`closed` default → deny; `cache`; `open`).
+- **G-3** If the consent store cannot be read, behaviour follows `consent.on_failure` (`closed` default → deny; `cache`; `open`). The error is always reported (Laravel `report()`, Node `onError`), never silently swallowed.
 
 ## Rights requests
 - **R-1** `due_at` = `created_at` + `requests.response_days` (config). `response_days` MUST be between 1 and 90 (Rule 14(3)); config validation fails otherwise.

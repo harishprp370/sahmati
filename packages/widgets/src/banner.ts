@@ -138,7 +138,8 @@ export class SahmatiBanner extends SahmatiElement {
     this.busy = true;
     this.render();
     try {
-      this.state = await this.client.saveBanner(choice, chosen);
+      const shown = Object.fromEntries((this.state?.purposes ?? []).filter((p) => p.notice_id).map((p) => [p.purpose, p.notice_id as string]));
+      this.state = await this.client.saveBanner(choice, chosen, shown);
       this.error = null;
       this.forced = false;
       this.customising = false;

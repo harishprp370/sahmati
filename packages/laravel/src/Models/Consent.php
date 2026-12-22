@@ -21,6 +21,7 @@ use Sahmati\Laravel\Consent\ConsentMemo;
  * @property string|null $ip
  * @property string|null $user_agent
  * @property CarbonInterface $at
+ * @property int|null $seq
  */
 class Consent extends Model
 {
@@ -34,6 +35,7 @@ class Consent extends Model
 
     protected $casts = [
         'at' => 'datetime',
+        'seq' => 'integer',
     ];
 
     protected static function booted(): void

@@ -9,6 +9,8 @@ use Sahmati\Laravel\Notices\NoticeManager;
 // Additive changes from the Node review's section 2 (spec/data-model.md), equal to the Node
 // package's schema steps 7 and 8:
 // - notices.scope_hash, unique with version: two publishes at once can't take the same version.
+// - consents.seq, unique per person and purpose: records are ordered by it rather than by the
+//   server clock, and two withdrawals at once can't both be saved. Older rows keep null.
 return new class extends Migration
 {
     private function t(string $name): string
@@ -32,10 +34,19 @@ return new class extends Migration
         Schema::table($this->t('notices'), function (Blueprint $table) {
             $table->unique(['scope_hash', 'version'], $this->t('notices').'_scope_version_unique');
         });
+
+        Schema::table($this->t('consents'), function (Blueprint $table) {
+            $table->unsignedInteger('seq')->nullable();
+            $table->unique(['principal_type', 'principal_id', 'purpose_key', 'seq'], $this->t('consents').'_seq_unique');
+        });
     }
 
     public function down(): void
     {
+        Schema::table($this->t('consents'), function (Blueprint $table) {
+            $table->dropUnique($this->t('consents').'_seq_unique');
+            $table->dropColumn('seq');
+        });
         Schema::table($this->t('notices'), function (Blueprint $table) {
             $table->dropUnique($this->t('notices').'_scope_version_unique');
             $table->dropColumn('scope_hash');

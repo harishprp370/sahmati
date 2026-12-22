@@ -29,7 +29,7 @@ beforeAll(async () => {
   // Fake login: "x-user" header. Real apps use sessions or tokens.
   app.use((req, _res, next) => {
     const id = req.get('x-user');
-    if (id) (req as any).user = { id };
+    if (id) (req as any).user = { id, type: req.get('x-user-type') ?? 'customer' };   // an app's own user "type" field
     next();
   });
   app.use('/api/privacy', sahmatiRouter(s, { bannerPurposes: ['analytics'], consentPurposes: ['marketing'] }));
@@ -38,18 +38,40 @@ beforeAll(async () => {
 });
 afterAll(() => server?.close());
 
-const call = (path: string, init: { method?: string; body?: unknown; user?: string; cookie?: string; type?: string } = {}) =>
+const call = (path: string, init: { method?: string; body?: unknown; user?: string; cookie?: string; type?: string; userType?: string } = {}) =>
   fetch(base + path, {
     method: init.method ?? 'GET',
     headers: {
       ...(init.body !== undefined ? { 'content-type': init.type ?? 'application/json' } : {}),
       ...(init.user ? { 'x-user': init.user } : {}),
+      ...(init.userType ? { 'x-user-type': init.userType } : {}),
       ...(init.cookie ? { cookie: init.cookie } : {}),
     },
     body: init.body === undefined ? undefined : typeof init.body === 'string' ? init.body : JSON.stringify(init.body),
   });
 
 describe('sahmatiRouter (spec/http.md)', () => {
+  it('2.8: identifies a user by id only, so a user "type" field never changes who they are', async () => {
+    await call('/consents/marketing', { method: 'POST', body: { action: 'grant' }, user: '70', userType: 'customer' });
+    const o = await (await call('/', { user: '70', userType: 'premium' })).json() as any;
+    expect(o.principal).toEqual({ type: 'user', id: '70' });
+    expect(o.consents[0].state).toBe('granted');
+  });
+
+  it('2.9: records the notice the person was shown', async () => {
+    const shown = await s.notices.current('marketing');
+    await s.notices.publish(['marketing']);   // a newer version appears meanwhile
+    await call('/consents/marketing', { method: 'POST', body: { action: 'grant', notice_id: shown!.id }, user: '71' });
+    expect((await s.consents.history({ type: 'user', id: '71' }))[0]!.notice_id).toBe(shown!.id);
+    expect((await call('/consents/marketing', { method: 'POST', body: { action: 'grant', notice_id: 'x' }, user: '71' })).status).toBe(422);
+    const other = await s.notices.current('analytics');
+    const wrong = await call('/consents/marketing', { method: 'POST', body: { action: 'grant', notice_id: other!.id }, user: '71' });
+    expect(wrong.status).toBe(422);
+    expect(await wrong.json()).toMatchObject({ error: 'NO_PUBLISHED_NOTICE' });
+    const banner = await (await call('/banner', { method: 'POST', body: { choice: 'accept', notice_ids: { analytics: other!.id } } })).json() as any;
+    expect(banner.purposes[0]).toMatchObject({ state: 'granted' });
+  });
+
   it('requires sign-in for the overview', async () => {
     expect((await call('/')).status).toBe(401);
     const o = await (await call('/', { user: '1' })).json() as any;

@@ -77,7 +77,8 @@ export class SahmatiConsents extends SahmatiElement {
     this.busy.add(purpose);
     this.render();
     try {
-      this.overview = await this.client.setConsent(purpose, on ? 'grant' : 'withdraw');
+      const shown = this.overview?.consents.find((c) => c.purpose === purpose)?.notice_id ?? null;
+      this.overview = await this.client.setConsent(purpose, on ? 'grant' : 'withdraw', on ? shown : null);
       this.announce(this.t('saved'));
       this.emit('sahmati:change', this.overview);
     } catch (e) {

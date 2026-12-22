@@ -102,14 +102,17 @@ class PrivacyCentre
         return $this->consents->history($principal);
     }
 
-    /** grant | withdraw | deny, with proof details from the request. */
-    public function setConsent(Eloquent|PrincipalRef|array $principal, string $purpose, string $action, Request $request, string $source = 'privacy_centre'): void
+    /**
+     * grant | withdraw | deny, with proof details from the request. $noticeId is the notice the
+     * person was shown (a grant cites it; without one, the purpose's current notice).
+     */
+    public function setConsent(Eloquent|PrincipalRef|array $principal, string $purpose, string $action, Request $request, string $source = 'privacy_centre', ?string $noticeId = null): void
     {
         abort_unless(in_array($purpose, [...$this->consentPurposes(), ...$this->bannerPurposes()], true), 404);
         $options = ['source' => $source, 'ip' => $request->ip(), 'user_agent' => substr((string) $request->userAgent(), 0, 255)];
 
         match ($action) {
-            'grant' => $this->consents->grant($principal, $purpose, $options),
+            'grant' => $this->consents->grant($principal, $purpose, $options + array_filter(['notice_id' => $noticeId])),
             'deny' => $this->consents->deny($principal, $purpose, $options),
             'withdraw' => $this->consents->withdraw($principal, $purpose, $options),
             default => abort(422, 'action must be grant, deny or withdraw'),
@@ -121,11 +124,12 @@ class PrivacyCentre
      *
      * @param  list<string>  $offered
      * @param  list<string>  $chosen
+     * @param  array<string, string>  $noticeIds  purpose => the notice shown
      */
-    public function recordChoices(Eloquent|PrincipalRef|array $principal, array $offered, array $chosen, Request $request, string $source = 'web'): void
+    public function recordChoices(Eloquent|PrincipalRef|array $principal, array $offered, array $chosen, Request $request, string $source = 'web', array $noticeIds = []): void
     {
         foreach ($offered as $purpose) {
-            $this->setConsent($principal, $purpose, in_array($purpose, $chosen, true) ? 'grant' : 'deny', $request, $source);
+            $this->setConsent($principal, $purpose, in_array($purpose, $chosen, true) ? 'grant' : 'deny', $request, $source, $noticeIds[$purpose] ?? null);
         }
     }
 

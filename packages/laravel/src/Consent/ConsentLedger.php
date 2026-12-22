@@ -7,6 +7,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model as Eloquent;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Sahmati\Laravel\Events\ConsentDenied;
 use Sahmati\Laravel\Events\ConsentGranted;
@@ -59,7 +60,7 @@ class ConsentLedger
                 throw SahmatiException::make(SahmatiException::CHILD_BLOCKED_PURPOSE,
                     "Purpose '{$purpose}' (tracking, monitoring or targeted ads) is not allowed for children (s.9(3)).");
             }
-            $exempt = $this->purposes->get($purpose)['child_exemption'] !== null;
+            $exempt = $this->purposes->isChildExempt($purpose);
             $guardianOk = ($options['actor'] ?? 'self') === 'guardian'
                 && $this->principals->verifiedGuardian($ref, $options['actor_ref'] ?? null) !== null;
             if (! $exempt && ! $guardianOk) {
@@ -96,22 +97,38 @@ class ConsentLedger
     public function withdraw(Eloquent|PrincipalRef|array $principal, string $purpose, array $options = []): ?Consent
     {
         $ref = PrincipalRef::from($principal);
-        $latest = $this->latest($ref, $purpose);
-        if ($latest?->action !== Consent::GRANT) {
-            return null;
-        }
-
-        // The withdrawal and its processor notifications are saved together (PN-4), so a crash
-        // after commit cannot lose the s.6(6) instruction. Identifiers are captured first.
         $processors = $this->purposes->processorsFor($purpose);
         $notifier = app(ProcessorNotifier::class);
-        $notifier->capture($ref);
-        $record = DB::transaction(function () use ($ref, $purpose, $options, $latest, $processors, $notifier) {
-            $record = $this->append($ref, $purpose, Consent::WITHDRAW, $options + ['notice_id' => $latest->notice_id]);
-            $notifier->queue($ref, $processors, 'consent.withdrawn', ['purpose' => $purpose, 'instruction' => 'stop_processing']);
+        $captured = false;
+        for ($attempt = 0; ; $attempt++) {
+            $latest = $this->latest($ref, $purpose);
+            if ($latest?->action !== Consent::GRANT) {
+                return null;
+            }
+            if (! $captured) {
+                $notifier->capture($ref);   // identifiers first, while the data exists
+                $captured = true;
+            }
 
-            return $record;
-        });
+            // The withdrawal and its processor notifications are saved together (PN-4), so a crash
+            // after commit cannot lose the s.6(6) instruction. The withdrawal takes the seq after
+            // the grant it withdraws: of two withdrawals at once, one is saved and the other finds
+            // the purpose already withdrawn.
+            try {
+                $record = DB::transaction(function () use ($ref, $purpose, $options, $latest, $processors, $notifier) {
+                    $record = $this->append($ref, $purpose, Consent::WITHDRAW, $options + ['notice_id' => $latest->notice_id], $latest);
+                    $notifier->queue($ref, $processors, 'consent.withdrawn', ['purpose' => $purpose, 'instruction' => 'stop_processing']);
+
+                    return $record;
+                });
+                break;
+            } catch (UniqueConstraintViolationException $e) {
+                if ($attempt >= 4) {
+                    throw $e;
+                }
+                app(ConsentMemo::class)->forget($ref);
+            }
+        }
         $this->events->dispatch(new ConsentWithdrawn($ref, $record, $processors));
 
         return $record;
@@ -145,6 +162,8 @@ class ConsentLedger
         try {
             $result = $this->evaluate($ref, $purpose, $definition);
         } catch (Throwable $e) {
+            report($e);   // never silent: a database outage must show up (review 2.11)
+
             return match ($this->config->get('sahmati.consent.on_failure', 'closed')) {
                 'open' => true,
                 'cache' => (bool) $this->cache->get($cacheKey, false),
@@ -167,7 +186,7 @@ class ConsentLedger
         return Consent::query()
             ->where(PrincipalRef::from($principal)->columns())
             ->when($purpose, fn ($q) => $q->where('purpose_key', $purpose))
-            ->orderBy('at')->orderBy('id')
+            ->orderBy('at')->orderByRaw('coalesce(seq, 0)')->orderBy('id')
             ->get();
     }
 
@@ -193,7 +212,7 @@ class ConsentLedger
         return Consent::query()
             ->where($ref->columns())
             ->where('purpose_key', $purpose)
-            ->orderByDesc('at')->orderByDesc('id')
+            ->orderByRaw('coalesce(seq, 0) desc')->orderByDesc('at')->orderByDesc('id')
             ->first();
     }
 
@@ -205,7 +224,7 @@ class ConsentLedger
         }
     }
 
-    private function append(PrincipalRef $ref, string $purpose, string $action, array $options): Consent
+    private function append(PrincipalRef $ref, string $purpose, string $action, array $options, ?Consent $after = null): Consent
     {
         $notice = isset($options['notice_id'])
             ? $this->notices->find($options['notice_id'])
@@ -216,16 +235,30 @@ class ConsentLedger
                 "No published notice covers purpose '{$purpose}'. Publish one first (C-2, s.5).");
         }
 
-        return Consent::query()->create($ref->columns() + [
-            'purpose_key' => $purpose,
-            'notice_id' => $notice->id,
-            'action' => $action,
-            'actor' => $options['actor'] ?? 'self',
-            'actor_ref' => $options['actor_ref'] ?? null,
-            'source' => $options['source'] ?? 'web',
-            'ip' => $options['ip'] ?? null,
-            'user_agent' => $options['user_agent'] ?? null,
-            'at' => now(),
-        ]);
+        // Each record takes the next seq after the latest one (unique per person and purpose):
+        // records are ordered by it, not by the server clock (C-3), and two writes at once can't
+        // both follow the same record. With $after given (withdraw), a conflict is the caller's to
+        // handle; otherwise read the latest again and retry.
+        for ($attempt = 0; ; $attempt++) {
+            $latest = $after ?? $this->latest($ref, $purpose);
+            try {
+                return DB::transaction(fn () => Consent::query()->create($ref->columns() + [
+                    'purpose_key' => $purpose,
+                    'notice_id' => $notice->id,
+                    'action' => $action,
+                    'actor' => $options['actor'] ?? 'self',
+                    'actor_ref' => $options['actor_ref'] ?? null,
+                    'source' => $options['source'] ?? 'web',
+                    'ip' => $options['ip'] ?? null,
+                    'user_agent' => $options['user_agent'] ?? null,
+                    'at' => now(),
+                    'seq' => ((int) $latest?->seq) + 1,
+                ]));
+            } catch (UniqueConstraintViolationException $e) {
+                if ($after !== null || $attempt >= 4) {
+                    throw $e;
+                }
+            }
+        }
     }
 }

@@ -174,6 +174,9 @@ export function validateConfig(config: SahmatiConfig): string[] {
     }
     if (p.basis !== 'consent' && p.basis !== 'legitimate_use') errors.push(`purposes.${key}.basis must be consent or legitimate_use.`);
     if (!Array.isArray(p.data_items) || p.data_items.length === 0) errors.push(`purposes.${key}.data_items needs at least one item (P-2).`);
+    if (p.child_exemption != null && !/fourth schedule/i.test(String(p.child_exemption))) {
+      errors.push(`purposes.${key}.child_exemption must name the Fourth Schedule entry that exempts it, e.g. "Fourth Schedule, Part A, item 4" (Rule 12).`);
+    }
     if (p.retention_days != null && (!Number.isInteger(p.retention_days) || p.retention_days < 0)) {
       errors.push(`purposes.${key}.retention_days must be a whole number of days, 0 or more.`);
     }

@@ -21,6 +21,15 @@ Data and schema (review 2.3 – 2.7):
 - Notice versions are unique per locale and set of purposes (`notices.scope_hash`, unique with `version`); a publish that loses a race takes the next version. Schema step 7 (`SCHEMA_VERSION` 7) adds and backfills the column. If an existing database already has two notices with the same version for the same purposes, the unique index cannot be created: renumber one first.
 - Spec cases `config-008` (`prune_after_days` below `log_hold_days`) and `config-009` (`export_days` below 1).
 
+Consent and identity (review 2.8 – 2.14):
+
+- **Breaking** (2.8): `requireConsent`, `trackActivity` and `sahmatiRouter` no longer pass `req.user` itself as the principal, which made a `type` field on the user object (`'customer'`, `'premium'`) the principal type, so a change of that field made the person someone else. The default is now `defaultPrincipal(req)` = `{ type: 'user', id: String(req.user.id) }` (exported from `@sahmati/node/express`); pass `principal` to map users yourself.
+- `POST /consents/:purpose` accepts `notice_id` and `POST /banner` accepts `notice_ids` (`{ purpose: id }`): a grant cites the notice the person was shown rather than whatever is current when the request arrives (2.9). An id that is not a published notice covering the purpose answers `422 NO_PUBLISHED_NOTICE`.
+- Consent records have a `seq` (1, 2, 3 … per person and purpose, unique) and the latest record is the highest `seq`, not the latest `at`: with clock skew between servers a withdrawal could sort before the grant it withdrew (2.10). The unique key also guards withdrawals across servers: of two at once, one is saved and the other finds nothing to withdraw (2.14; the per-process lock stays as a fast path). Schema step 8 (`SCHEMA_VERSION` 8) adds the column; older records keep `seq` null and sort first.
+- `consents.has()` reports the error it falls back on (`onError`), instead of returning `false` silently (2.11).
+- `child_exemption` must name the Fourth Schedule entry (contain "Fourth Schedule"); config validation fails otherwise, and a blank value is no exemption (2.12). Spec case `config-010`.
+- Known limitation, documented in spec/http.md (2.13): banner choices made as a visitor are not copied to the account at sign-in.
+
 ### Node review, 1.3 (processor duties survive a crash)
 
 - New: processor notifications, the same feature as the Laravel package. A processor with `notify: { webhook, secret?, headers?, timeout? }` or `notify: { handler }` (a function passed as `createSahmati({ notifiers })`) gets one `sahmati_processor_notifications` row per withdrawal (`instruction: 'stop_processing'`, s.6(6)) and erasure (`instruction: 'erase'`, s.8(7)(b)). The row is written in the same transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim, and sent after commit.

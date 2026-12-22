@@ -14,13 +14,13 @@ use Sahmati\Laravel\Ui\PrivacyCentre;
  * JSON API for SPAs and mobile apps (Route::sahmatiApi()). Same rules as the screens.
  *
  *   GET    /api/privacy                       overview: consents, requests
- *   POST   /api/privacy/consents/{purpose}    {action: grant|withdraw|deny}
+ *   POST   /api/privacy/consents/{purpose}    {action: grant|withdraw|deny, notice_id?}
  *   GET    /api/privacy/history               consent records
  *   POST   /api/privacy/requests              {type, message?, nominee_name?, nominee_contact?}
  *   GET    /api/privacy/requests/{id}         one request (with response when closed)
  *   GET    /api/privacy/notice/{purpose}      current notice for a purpose
  *   GET    /api/privacy/banner                banner purposes and choices (guests too)
- *   POST   /api/privacy/banner                {choice: accept|reject|custom, purposes?}
+ *   POST   /api/privacy/banner                {choice: accept|reject|custom, purposes?, notice_ids?}
  *
  * Contract: spec/http.md
  */
@@ -35,10 +35,10 @@ class ApiController extends Controller
 
     public function consent(Request $request, string $purpose): JsonResponse
     {
-        $data = $request->validate(['action' => 'required|in:grant,withdraw,deny']);
+        $data = $request->validate(['action' => 'required|in:grant,withdraw,deny', 'notice_id' => 'nullable|string|ulid']);
 
         try {
-            $this->centre->setConsent($request->user(), $purpose, $data['action'], $request, 'api');
+            $this->centre->setConsent($request->user(), $purpose, $data['action'], $request, 'api', $data['notice_id'] ?? null);
         } catch (SahmatiException $e) {
             return response()->json(['error' => $e->errorCode, 'message' => $e->getMessage()], 422);
         }
@@ -94,7 +94,10 @@ class ApiController extends Controller
 
     public function storeBanner(Request $request): JsonResponse
     {
-        $data = $request->validate(['choice' => 'required|in:accept,reject,custom', 'purposes' => 'array', 'purposes.*' => 'string']);
+        $data = $request->validate([
+            'choice' => 'required|in:accept,reject,custom', 'purposes' => 'array', 'purposes.*' => 'string',
+            'notice_ids' => 'array', 'notice_ids.*' => 'string|ulid',
+        ]);
         $offered = $this->centre->bannerPurposes();
         $chosen = match ($data['choice']) {
             'accept' => $offered,
@@ -105,7 +108,7 @@ class ApiController extends Controller
         $principal = $request->user() ?? PrivacyCentreController::visitor($request);
 
         try {
-            $this->centre->recordChoices($principal, $offered, $chosen, $request, 'banner');
+            $this->centre->recordChoices($principal, $offered, $chosen, $request, 'banner', $data['notice_ids'] ?? []);
         } catch (SahmatiException $e) {
             return response()->json(['error' => $e->errorCode, 'message' => $e->getMessage()], 422);
         }

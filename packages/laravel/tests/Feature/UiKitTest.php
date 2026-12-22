@@ -170,3 +170,15 @@ it('marks API answers as not cacheable (personal data)', function () {
     expect($this->getJson('/api/privacy/banner')->headers->get('Cache-Control'))->toContain('no-store');
     expect($this->actingAs($this->user)->getJson('/api/privacy')->headers->get('Cache-Control'))->toContain('no-store');
 });
+
+it('records the notice the person was shown (review 2.9)', function () {
+    $shown = Sahmati::notices()->current('marketing');
+    Sahmati::notices()->publish(['marketing']);   // a newer version appears meanwhile
+    $this->actingAs($this->user)->postJson('/api/privacy/consents/marketing', ['action' => 'grant', 'notice_id' => $shown->id])->assertOk();
+    expect(Consent::query()->sole()->notice_id)->toBe($shown->id);
+    $this->postJson('/api/privacy/consents/marketing', ['action' => 'grant', 'notice_id' => 'x'])->assertUnprocessable();
+    $other = Sahmati::notices()->publish(['ads_tracking']);
+    $this->postJson('/api/privacy/consents/marketing', ['action' => 'grant', 'notice_id' => $other->id])
+        ->assertUnprocessable()->assertJsonPath('error', 'NO_PUBLISHED_NOTICE');
+    $this->postJson('/api/privacy/banner', ['choice' => 'accept', 'notice_ids' => ['marketing' => $shown->id]])->assertOk();
+});

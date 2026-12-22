@@ -39,6 +39,10 @@ class ConfigValidator
             if (empty($purpose['data_items'] ?? [])) {
                 $errors[] = "purposes.{$key}.data_items needs at least one item (P-2, Rule 3(b)(i)).";
             }
+            $exemption = $purpose['child_exemption'] ?? null;
+            if ($exemption !== null && ! preg_match('/fourth schedule/i', (string) $exemption)) {
+                $errors[] = "purposes.{$key}.child_exemption must name the Fourth Schedule entry that exempts it, e.g. \"Fourth Schedule, Part A, item 4\" (Rule 12).";
+            }
             $retention = $purpose['retention_days'] ?? null;
             if ($retention !== null && (! is_int($retention) || $retention < 0)) {
                 $errors[] = "purposes.{$key}.retention_days must be a whole number of days, 0 or more.";

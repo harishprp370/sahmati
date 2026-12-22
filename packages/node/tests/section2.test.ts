@@ -112,3 +112,47 @@ describe('schema and data (2.2 – 2.7)', () => {
     expect('scope_hash' in notices[0]!).toBe(false);
   });
 });
+
+describe('consent and identity (2.10 – 2.14)', () => {
+  it('2.10: the latest record is the last one written, whatever the server clocks say', async () => {
+    let now = new Date('2027-06-01T10:00:00Z');
+    const db = sqliteDb();
+    const a = createSahmati({ db, config, clock: { now: () => now } });
+    await a.migrate();
+    await a.notices.publish(['marketing']);
+    await a.consents.grant(u1, 'marketing');
+    now = new Date('2027-06-01T09:00:00Z');   // a server whose clock is an hour behind
+    expect(await a.consents.withdraw(u1, 'marketing')).not.toBeNull();
+    expect(await a.consents.state(u1, 'marketing')).toBe('withdrawn');
+    expect(await a.consents.has(u1, 'marketing')).toBe(false);
+  });
+
+  it('2.11: has() reports errors instead of hiding them', async () => {
+    const s = createSahmati({ db: sqliteDb(), config });   // not migrated: every query fails
+    const errors: unknown[] = [];
+    s.events.onError((e) => errors.push(e));
+    expect(await s.consents.has(u1, 'marketing')).toBe(false);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('2.12: child_exemption must name the Fourth Schedule', () => {
+    const errors = (exemption: string) => createSahmati({ db: sqliteDb(), skipValidation: true,
+      config: { ...config, purposes: { ...config.purposes, marketing: { ...config.purposes.marketing, child_exemption: exemption } } } }).validateConfig();
+    expect(errors('yes').join(' ')).toMatch(/child_exemption/);
+    expect(errors('Fourth Schedule, Part A, item 4')).toEqual([]);
+  });
+
+  it('2.14: two servers withdrawing at once save one withdrawal', async () => {
+    const db = sqliteDb();
+    const [a, b] = [createSahmati({ db, config }), createSahmati({ db, config })];
+    await a.migrate();
+    await a.notices.publish(['marketing']);
+    await a.consents.grant(u1, 'marketing');
+    const events: string[] = [];
+    for (const x of [a, b]) x.on('consent.withdrawn', (e) => void events.push(e.event));
+    const results = await Promise.all([a.consents.withdraw(u1, 'marketing'), b.consents.withdraw(u1, 'marketing')]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(events).toHaveLength(1);
+    expect((await a.consents.history(u1)).map((c) => [c.action, c.seq])).toEqual([['grant', 1], ['withdraw', 2]]);
+  });
+});

@@ -49,11 +49,16 @@ class PurposeRegistry
     }
 
     /** Child-blocked and not exempt (s.9(3), C-8). */
+    /** Has a Fourth Schedule exemption (Rule 12): a blank value is no exemption. */
+    public function isChildExempt(string $key): bool
+    {
+        return filled($this->get($key)['child_exemption'] ?? null);
+    }
+
+    /** Child-blocked and not exempt (s.9(3), C-8). */
     public function blockedForChildren(string $key): bool
     {
-        $purpose = $this->get($key);
-
-        return $purpose['child_blocked'] && $purpose['child_exemption'] === null;
+        return $this->get($key)['child_blocked'] && ! $this->isChildExempt($key);
     }
 
     /** Processor keys that work on this purpose (s.6(6), C-9). @return list<string> */

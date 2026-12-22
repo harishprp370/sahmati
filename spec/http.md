@@ -11,6 +11,8 @@ All paths are relative to a base the app chooses (default `/api/privacy`). Bodie
 
 - **Signed-in endpoints** use the app's own login (session cookie or bearer token). Without a signed-in person they answer `401`.
 - **Banner endpoints** also work for guests. A guest is the principal `{type: "visitor", id: <ULID>}`, kept in the `sahmati_visitor` cookie (HttpOnly, SameSite=Lax, about one year). A signed-in person uses their own principal.
+- Who a signed-in person is comes from the app's own user record by a fixed mapping: Laravel uses the model's morph class and key; the Express router defaults to `{type: "user", id: req.user.id}` and reads no other field of the user object (a field such as `type: "premium"` must not change who the person is). Apps with several kinds of user pass their own `principal` function.
+- Known limitation (0.x): choices a guest made on the banner stay with the visitor principal. They are not copied to the account when the person signs in, so a signed-in person is asked again. Copying them would mean re-recording consent under another principal without the person acting, which this version does not do.
 
 Cookie-based apps must protect the `POST` endpoints against CSRF:
 
@@ -51,7 +53,7 @@ Clients rely on the status code. Only the `422` body for spec errors has a fixed
 
 ### `POST /consents/{purpose}` (signed in)
 
-Body `{"action": "grant" | "withdraw" | "deny"}`. Answers with the new overview. A grant uses the purpose's current notice.
+Body `{"action": "grant" | "withdraw" | "deny", "notice_id"?: "01J..."}`. Answers with the new overview. A grant cites `notice_id`, the notice the person was shown (from `GET /` or `GET /notice/{purpose}`), when given; it must be a published notice covering the purpose, or the answer is `422 NO_PUBLISHED_NOTICE`. Without it, the purpose's current notice is used.
 
 ### `GET /history` (signed in)
 
@@ -91,6 +93,6 @@ The current notice: `{id, version, locale, purpose_keys, data_items, body, publi
 
 ### `POST /banner` (guest or signed in)
 
-Body `{"choice": "accept" | "reject" | "custom", "purposes": ["analytics"]}`. With `custom`, the listed purposes are granted and the other banner purposes are denied. `accept` grants all of them and `reject` denies all of them. Answers with the same shape as `GET /banner`.
+Body `{"choice": "accept" | "reject" | "custom", "purposes": ["analytics"], "notice_ids"?: {"analytics": "01J..."}}`. `notice_ids` gives the notice shown for each purpose, as for `POST /consents/{purpose}`. With `custom`, the listed purposes are granted and the other banner purposes are denied. `accept` grants all of them and `reject` denies all of them. Answers with the same shape as `GET /banner`.
 
 Accept and reject must be equally easy. Rule 3 and the Act's consent conditions rule out a design that nudges people towards accepting.

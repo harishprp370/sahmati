@@ -20,6 +20,13 @@ Data and schema:
 - Notice versions are unique per locale and set of purposes (`notices.scope_hash`, unique with `version`; hidden from `toArray()`). A publish that loses a race takes the next version.
 - New migration `update_sahmati_tables_0_3` (additive): run `php artisan sahmati:install` and `php artisan migrate`.
 
+Consent and identity:
+- `POST /api/privacy/consents/{purpose}` accepts `notice_id` and `POST /api/privacy/banner` accepts `notice_ids`: a grant cites the notice the person was shown. `PrivacyCentre::setConsent()` and `recordChoices()` take it as a new last argument.
+- Consent records have a `seq` (unique per person and purpose); the latest record is the highest `seq`, not the latest `at`, so server clock skew can't put a withdrawal before its grant. Two concurrent withdrawals no longer both save and both notify processors: the second finds the purpose already withdrawn.
+- `has()` reports the exception it falls back on (`report()`) instead of hiding it.
+- `child_exemption` must name the Fourth Schedule entry, and a blank value is no exemption (it used to count as one: `'' !== null`). Spec case `config-010`.
+- Principals are still the model's morph class and key, which no user field can change (the Node package now does the equivalent).
+
 ### Processor notifications are saved with the change (PN-4)
 - The `ProcessorNotification` rows are now written in the same database transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim (they were written by the `ConsentWithdrawn` / `PrincipalErased` listeners after the change, so a crash in between lost them). A rolled-back withdrawal leaves no row. Send jobs are still dispatched after commit.
 - New `php artisan sahmati:processors --stuck` (`ProcessorNotifier::sendStuck()`): queues rows saved more than 15 minutes ago that were never attempted (the process stopped between commit and queueing). Schedule it.

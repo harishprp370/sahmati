@@ -97,8 +97,9 @@ export class SahmatiClient {
   overview(): Promise<Overview> {
     return this.call('GET', '/');
   }
-  setConsent(purpose: string, action: 'grant' | 'withdraw' | 'deny'): Promise<Overview> {
-    return this.call('POST', `/consents/${encodeURIComponent(purpose)}`, { action });
+  /** `noticeId`: the notice the person was shown, cited by a grant (spec/http.md). */
+  setConsent(purpose: string, action: 'grant' | 'withdraw' | 'deny', noticeId?: string | null): Promise<Overview> {
+    return this.call('POST', `/consents/${encodeURIComponent(purpose)}`, noticeId ? { action, notice_id: noticeId } : { action });
   }
   history(): Promise<ConsentRecord[]> {
     return this.call('GET', '/history');
@@ -115,8 +116,9 @@ export class SahmatiClient {
   banner(): Promise<BannerState> {
     return this.call('GET', '/banner');
   }
-  saveBanner(choice: 'accept' | 'reject' | 'custom', purposes: string[] = []): Promise<BannerState> {
-    return this.call('POST', '/banner', { choice, purposes });
+  /** `noticeIds`: purpose → the notice shown on the banner. */
+  saveBanner(choice: 'accept' | 'reject' | 'custom', purposes: string[] = [], noticeIds: Record<string, string> = {}): Promise<BannerState> {
+    return this.call('POST', '/banner', Object.keys(noticeIds).length ? { choice, purposes, notice_ids: noticeIds } : { choice, purposes });
   }
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
