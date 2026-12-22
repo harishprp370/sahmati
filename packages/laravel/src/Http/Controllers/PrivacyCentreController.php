@@ -56,7 +56,11 @@ class PrivacyCentreController extends Controller
             'name' => $data['nominee_name'] ?? null,
             'contact' => $data['nominee_contact'] ?? null,
         ]);
-        $req = $this->centre->openRequest($request->user(), $data['type'], $details);
+        try {
+            $req = $this->centre->openRequest($request->user(), $data['type'], $details);
+        } catch (SahmatiException $e) {
+            return back()->with('sahmati.error', $e->getMessage());
+        }
 
         if ($req->type === 'access' && config('sahmati.ui.instant_access', true)) {
             $requests->complete($req);
@@ -106,13 +110,18 @@ class PrivacyCentreController extends Controller
         return back()->withCookie(cookie()->forever('sahmati_banner', '1'));
     }
 
-    /** A stable anonymous id for a visitor who isn't signed in. */
+    /**
+     * A stable anonymous id for a visitor who isn't signed in: a random UUID (v4), so ids can't be
+     * guessed from one another (time-ordered ids made in the same millisecond are neighbours).
+     * The cookie is Secure when session.secure is set, else when the request came over HTTPS
+     * (behind a TLS-terminating proxy, that needs TrustProxies).
+     */
     public static function visitor(Request $request): PrincipalRef
     {
         $id = $request->cookie('sahmati_visitor');
-        if (! is_string($id) || ! Str::isUlid($id)) {
-            $id = (string) Str::ulid();
-            cookie()->queue(cookie()->forever('sahmati_visitor', $id));
+        if (! is_string($id) || ! preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $id)) {
+            $id = (string) Str::uuid();
+            cookie()->queue(cookie()->forever('sahmati_visitor', $id, secure: config('session.secure') ?? $request->isSecure()));
         }
 
         return new PrincipalRef('visitor', $id);

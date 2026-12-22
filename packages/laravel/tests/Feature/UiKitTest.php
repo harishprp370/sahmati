@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Sahmati\Laravel\Concerns\HasConsents;
 use Sahmati\Laravel\Concerns\HasPersonalData;
 use Sahmati\Laravel\Facades\Sahmati;
@@ -181,4 +182,32 @@ it('records the notice the person was shown (review 2.9)', function () {
     $this->postJson('/api/privacy/consents/marketing', ['action' => 'grant', 'notice_id' => $other->id])
         ->assertUnprocessable()->assertJsonPath('error', 'NO_PUBLISHED_NOTICE');
     $this->postJson('/api/privacy/banner', ['choice' => 'accept', 'notice_ids' => ['marketing' => $shown->id]])->assertOk();
+});
+
+it('gives visitors a random UUID and ignores old ULID cookies (review 2.17)', function () {
+    $res = $this->withCookie('sahmati_visitor', (string) Str::ulid())->getJson('/api/privacy/banner')->assertOk();
+    expect($res->getCookie('sahmati_visitor')->getValue())->toMatch('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/');
+});
+
+it('saves banner choices all or nothing (review 2.18)', function () {
+    config()->set('sahmati.ui.banner_purposes', ['marketing', 'ads_tracking']);
+    config()->set('sahmati.purposes.marketing.child_exemption', 'Fourth Schedule, Part B, item 1');
+    Sahmati::principals()->markChild($this->user);   // marketing may be granted; ads_tracking is child-blocked
+    $this->actingAs($this->user)->postJson('/api/privacy/banner', ['choice' => 'accept'])
+        ->assertUnprocessable()->assertJsonPath('error', 'CHILD_BLOCKED_PURPOSE');
+    expect(Consent::query()->count())->toBe(0);
+});
+
+it('caps open requests and rate-limits consent changes (review 2.15, 2.16, 2.19)', function () {
+    config()->set('sahmati.requests.max_open', 1);
+    $this->actingAs($this->user)->postJson('/api/privacy/requests', ['type' => 'grievance'])->assertCreated();
+    $this->postJson('/api/privacy/requests', ['type' => 'grievance'])->assertUnprocessable()->assertJsonPath('error', 'TOO_MANY_OPEN_REQUESTS');
+});
+
+it('throttles consent changes with the configured limiter', function () {
+    config()->set('sahmati.ui.throttle.consents', 'throttle:1,1');
+    Route::sahmatiApi();
+    app('router')->getRoutes()->refreshNameLookups();
+    $this->actingAs($this->user)->postJson('/api/privacy/consents/marketing', ['action' => 'grant'])->assertOk();
+    $this->postJson('/api/privacy/consents/marketing', ['action' => 'withdraw'])->assertStatus(429);
 });

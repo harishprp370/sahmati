@@ -6,6 +6,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model as Eloquent;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Sahmati\Laravel\Consent\ConsentLedger;
 use Sahmati\Laravel\Models\Consent;
 use Sahmati\Laravel\Models\DataRequest;
@@ -72,7 +73,7 @@ class PrivacyCentre
                 'notice_id' => $this->notices->current($key)?->id,
             ], $this->consentPurposes()),
             'request_types' => $this->requestTypes(),
-            'requests' => $this->requestsFor($ref)->map(fn (DataRequest $r) => $this->requestSummary($r))->all(),
+            'requests' => $this->requestsFor($ref, 50)->map(fn (DataRequest $r) => $this->requestSummary($r))->all(),   // the newest 50
         ];
     }
 
@@ -96,10 +97,10 @@ class PrivacyCentre
         ];
     }
 
-    /** @return Collection<int, Consent> */
+    /** @return Collection<int, Consent> oldest first: the newest 500 records */
     public function history(Eloquent|PrincipalRef|array $principal): Collection
     {
-        return $this->consents->history($principal);
+        return $this->consents->history($principal, limit: 500);
     }
 
     /**
@@ -128,9 +129,17 @@ class PrivacyCentre
      */
     public function recordChoices(Eloquent|PrincipalRef|array $principal, array $offered, array $chosen, Request $request, string $source = 'web', array $noticeIds = []): void
     {
+        // All or nothing (review 2.18): every choice is checked before any is saved, and they are
+        // saved in one transaction.
         foreach ($offered as $purpose) {
-            $this->setConsent($principal, $purpose, in_array($purpose, $chosen, true) ? 'grant' : 'deny', $request, $source, $noticeIds[$purpose] ?? null);
+            $grant = in_array($purpose, $chosen, true);
+            $this->consents->check($principal, $purpose, $grant ? 'grant' : 'deny', array_filter(['notice_id' => $grant ? ($noticeIds[$purpose] ?? null) : null]));
         }
+        DB::transaction(function () use ($principal, $offered, $chosen, $request, $source, $noticeIds) {
+            foreach ($offered as $purpose) {
+                $this->setConsent($principal, $purpose, in_array($purpose, $chosen, true) ? 'grant' : 'deny', $request, $source, $noticeIds[$purpose] ?? null);
+            }
+        });
     }
 
     public function openRequest(Eloquent|PrincipalRef|array $principal, string $type, array $details = []): DataRequest
@@ -140,10 +149,11 @@ class PrivacyCentre
         return $this->requests->open($principal, $type, (string) $this->config->get('sahmati.ui.identity_method', 'session'), $details);
     }
 
-    /** @return Collection<int, DataRequest> */
-    public function requestsFor(Eloquent|PrincipalRef|array $principal): Collection
+    /** @return Collection<int, DataRequest> newest first; at most $limit */
+    public function requestsFor(Eloquent|PrincipalRef|array $principal, ?int $limit = null): Collection
     {
-        return DataRequest::query()->where(PrincipalRef::from($principal)->columns())->latest()->get();
+        return DataRequest::query()->where(PrincipalRef::from($principal)->columns())->latest()->orderByDesc('id')
+            ->when($limit !== null, fn ($q) => $q->limit($limit))->get();
     }
 
     /** The person's own request, or 404 (never someone else's). */

@@ -63,6 +63,7 @@ return [
 
     'requests' => [
         'response_days' => 30,             // 1–90 (Rule 14(3))
+        'max_open' => 10,                  // most requests one person may have open at once (R-9)
         'export_days' => 30,               // access exports read as "expired" after this many days
     ],
 
@@ -101,6 +102,14 @@ return [
         'request_types' => ['access', 'correction', 'erasure', 'grievance', 'nomination'],
         'identity_method' => 'session',              // recorded on requests made while signed in
         'instant_access' => true,                    // answer access requests at once with the export
+        // Rate limits per route group: any middleware string (a named limiter works too), or null for none.
+        // Keyed by the signed-in user, else the IP: behind a proxy, configure TrustProxies.
+        'throttle' => [
+            'requests' => 'throttle:10,1',           // opening requests
+            'banner' => 'throttle:30,1',             // saving banner choices
+            'consents' => 'throttle:30,1',           // changing a consent
+            'reads' => 'throttle:120,1',             // GET banner (guests)
+        ],
     ],
 
     // Database table prefix for Sahmati tables.

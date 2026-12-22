@@ -1,0 +1,82 @@
+{
+  "id": "request-009",
+  "rules": [
+    "R-9"
+  ],
+  "title": "A person can't have more than requests.max_open requests open",
+  "config": {
+    "requests": {
+      "max_open": 2
+    }
+  },
+  "steps": [
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "grievance",
+        "identity_method": "session"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "correction",
+        "identity_method": "session"
+      },
+      "save": "r2",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "access",
+        "identity_method": "session"
+      },
+      "expect": {
+        "ok": false,
+        "error": "TOO_MANY_OPEN_REQUESTS",
+        "events": []
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u2",
+        "type": "access",
+        "identity_method": "session"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "request.reject",
+      "args": {
+        "request": "$r2.id",
+        "reason": "frivolous"
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "op": "request.open",
+      "args": {
+        "principal": "u1",
+        "type": "access",
+        "identity_method": "session"
+      },
+      "expect": {
+        "ok": true
+      }
+    }
+  ]
+}

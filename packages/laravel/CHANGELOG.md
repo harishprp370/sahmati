@@ -27,6 +27,13 @@ Consent and identity:
 - `child_exemption` must name the Fourth Schedule entry, and a blank value is no exemption (it used to count as one: `'' !== null`). Spec case `config-010`.
 - Principals are still the model's morph class and key, which no user field can change (the Node package now does the equivalent).
 
+HTTP:
+- **Breaking**: the guest cookie holds a random UUID v4 instead of a ULID (whose first part is its creation time); old cookies are ignored. It is `Secure` when `session.secure` is on or the request is HTTPS.
+- Routes are throttled per bucket from the new `sahmati.ui.throttle` config (`requests` 10, `consents` 30, `banner` 30, `reads` 120 a minute); consent changes and banner reads were not throttled before.
+- The banner checks every choice before saving and saves them in one transaction.
+- The privacy centre lists the 50 newest requests and the 500 newest consent records (`PrivacyCentre::requestsFor($p, $limit)`, `ConsentLedger::history(..., $limit)`).
+- New `requests.max_open` (default 10): `RequestManager::open()` throws `TOO_MANY_OPEN_REQUESTS`, shown as a 422 (spec case `request-009`).
+
 ### Processor notifications are saved with the change (PN-4)
 - The `ProcessorNotification` rows are now written in the same database transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim (they were written by the `ConsentWithdrawn` / `PrincipalErased` listeners after the change, so a crash in between lost them). A rolled-back withdrawal leaves no row. Send jobs are still dispatched after commit.
 - New `php artisan sahmati:processors --stuck` (`ProcessorNotifier::sendStuck()`): queues rows saved more than 15 minutes ago that were never attempted (the process stopped between commit and queueing). Schedule it.

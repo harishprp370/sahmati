@@ -3,7 +3,8 @@ import { SahmatiError } from './errors.js';
 import type { DataRequest } from './records.js';
 import type { RequestType } from './requests.js';
 import type { Sahmati } from './sahmati.js';
-import { type PrincipalLike, type PrincipalRef, principalRef, ulid } from './support.js';
+import { randomUUID } from 'node:crypto';
+import { type PrincipalLike, type PrincipalRef, principalRef } from './support.js';
 
 /**
  * The default principal for a request: `{ type: 'user', id: req.user.id }`, or null without a
@@ -84,13 +85,34 @@ export interface RouterOptions {
   identityMethod?: string;
   /** Complete access requests at once with the export. Default true. */
   instantAccess?: boolean;
-  /** Visitor cookie: set `secure: true` behind HTTPS (default: on when req.secure). */
+  /**
+   * Visitor cookie. `secure` defaults to on when the request came over HTTPS: `req.secure`, or an
+   * `X-Forwarded-Proto: https` header from a TLS-terminating proxy. Set `secure: true` to always
+   * mark it Secure (recommended in production; review 2.20).
+   */
   visitorCookie?: { name?: string; maxAgeDays?: number; secure?: boolean };
-  /** Simple in-memory rate limits per minute. Set to false if you rate-limit elsewhere. */
-  rateLimit?: { requests?: number; banner?: number } | false;
+  /**
+   * Rate limits per minute, per bucket: `requests` (POST /requests, per person, default 10),
+   * `banner` (POST /banner, default 30), `consents` (POST /consents/:purpose, per person, default
+   * 30), `reads` (GET /banner, default 120). Guests are keyed by `key(req)`, default `req.ip`:
+   * behind a proxy, set Express's `trust proxy` or every visitor shares one bucket. The built-in
+   * limiter is in memory, per process; pass `limiter` to use your own (e.g. Redis-backed), or
+   * `false` if you rate-limit elsewhere.
+   */
+  rateLimit?: {
+    requests?: number; banner?: number; consents?: number; reads?: number;
+    key?: (req: Request) => string;
+    /** Return true to refuse the request with 429. */
+    limiter?: (bucket: RateBucket, key: string, max: number, req: Request) => boolean | Promise<boolean>;
+  } | false;
 }
 
+export type RateBucket = 'requests' | 'banner' | 'consents' | 'reads';
+
 const ULID = /^[0-9a-hjkmnp-tv-z]{26}$/i;
+/** Visitor ids are random UUIDs (v4): unguessable, unlike time-ordered ids (review 2.17). */
+const VISITOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_KEYS = 10_000;
 
 /**
  * Mount the API:  app.use('/api/privacy', sahmatiRouter(sahmati, { bannerPurposes: ['analytics'] }));
@@ -107,19 +129,36 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
     .filter((k) => sahmati.purposes.exists(k) && sahmati.purposes.isConsentBased(k));
   const requestTypes = options.requestTypes ?? ['access', 'correction', 'erasure', 'grievance', 'nomination'];
   const cookieName = options.visitorCookie?.name ?? 'sahmati_visitor';
-  const limits = options.rateLimit === false ? null : { requests: 10, banner: 30, ...(options.rateLimit ?? {}) };
+  const limits = options.rateLimit === false ? null : { requests: 10, banner: 30, consents: 30, reads: 120, ...(options.rateLimit ?? {}) };
+  const keyOf = limits?.key ?? ((req: Request) => req.ip ?? 'unknown');
   const hits = new Map<string, { n: number; until: number }>();
 
-  const limited = (key: string, max: number | undefined): boolean => {
-    if (!limits || !max) return false;
+  /** Fixed one-minute windows. Expired entries are swept, then the oldest dropped: never cleared wholesale. */
+  const memoryLimiter = (bucket: RateBucket, key: string, max: number): boolean => {
     const now = Date.now();
-    const h = hits.get(key);
-    if (!h || h.until < now) {
-      if (hits.size > 50_000) hits.clear();
-      hits.set(key, { n: 1, until: now + 60_000 });
-      return false;
+    const id = `${bucket}|${key}`;
+    const h = hits.get(id);
+    if (h && h.until >= now) return ++h.n > max;
+    hits.delete(id);
+    hits.set(id, { n: 1, until: now + 60_000 });
+    if (hits.size > MAX_KEYS) {
+      for (const [k, v] of hits) if (v.until < now) hits.delete(k);
+      for (const k of hits.keys()) {
+        if (hits.size <= MAX_KEYS) break;
+        hits.delete(k);
+      }
     }
-    return ++h.n > max;
+    return false;
+  };
+
+  /** Answers 429 and returns true when over the limit. `who` defaults to the guest key. */
+  const limited = async (bucket: RateBucket, req: Request, res: Response, who?: PrincipalRef): Promise<boolean> => {
+    const max = limits?.[bucket];
+    if (!limits || !max) return false;
+    const key = who ? `${who.type}|${who.id}` : `ip|${keyOf(req)}`;
+    const over = limits.limiter ? await limits.limiter(bucket, key, max, req) : memoryLimiter(bucket, key, max);
+    if (over) res.status(429).json({ error: 'TOO_MANY_REQUESTS' });
+    return over;
   };
 
   const handle = (fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler =>
@@ -146,11 +185,11 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
     const p = who(req);
     if (p) return principalRef(p);
     let id = readCookie(req, cookieName);
-    if (!id || !ULID.test(id)) {
-      id = ulid();
+    if (!id || !VISITOR_ID.test(id)) {
+      id = randomUUID();
       res.cookie(cookieName, id, {
         httpOnly: true, sameSite: 'lax', path: '/',
-        secure: options.visitorCookie?.secure ?? req.secure,
+        secure: options.visitorCookie?.secure ?? (req.secure || /^https\b/i.test(req.get('x-forwarded-proto') ?? '')),
         maxAge: (options.visitorCookie?.maxAgeDays ?? 365) * 86_400_000,
       });
     }
@@ -185,7 +224,7 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
     return {
       principal: ref, is_child: isChild, restricted: await sahmati.principals.isRestricted(ref),
       contact: sahmati.config.contact, consents, request_types: requestTypes,
-      requests: (await sahmati.requests.forPrincipal(ref)).map(summary),
+      requests: (await sahmati.requests.forPrincipal(ref, { limit: 50 })).map(summary),   // the newest 50
     };
   };
 
@@ -218,11 +257,12 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
   }));
 
   router.get('/banner', handle(async (req, res) => {
+    if (await limited('reads', req, res)) return;
     res.json(await bannerState(visitor(req, res)));
   }));
 
   router.post('/banner', jsonOnly, handle(async (req, res) => {
-    if (limited(`banner|${req.ip}`, limits?.banner)) return void res.status(429).json({ error: 'TOO_MANY_REQUESTS' });
+    if (await limited('banner', req, res)) return;
     const { choice, purposes, notice_ids: noticeIds } = req.body ?? {};
     if (!['accept', 'reject', 'custom'].includes(choice)) return invalid(res, 'choice must be accept, reject or custom.');
     if (purposes !== undefined && !(Array.isArray(purposes) && purposes.every((p) => typeof p === 'string'))) return invalid(res, 'purposes must be a list of strings.');
@@ -232,10 +272,9 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
     const ref = visitor(req, res);
     const offered = bannerPurposes();
     const chosen = choice === 'accept' ? offered : choice === 'reject' ? [] : offered.filter((k) => (purposes as string[] ?? []).includes(k));
-    for (const key of offered) {
-      if (chosen.includes(key)) await sahmati.consents.grant(ref, key, { ...meta(req, 'banner'), notice_id: (noticeIds as Record<string, string> | undefined)?.[key] ?? null });
-      else await sahmati.consents.deny(ref, key, meta(req, 'banner'));
-    }
+    // All or nothing (review 2.18): checked first, then saved in one transaction.
+    await sahmati.consents.recordChoices(ref, Object.fromEntries(offered.map((k) => [k, chosen.includes(k)])),
+      { ...meta(req, 'banner'), notice_ids: noticeIds as Record<string, string> | undefined });
     res.json(await bannerState(ref));
   }));
 
@@ -247,6 +286,7 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
   router.post('/consents/:purpose', jsonOnly, handle(async (req, res) => {
     const ref = signedIn(req, res);
     if (!ref) return;
+    if (await limited('consents', req, res, ref)) return;
     const purpose = String(req.params.purpose);
     if (![...consentPurposes(), ...bannerPurposes()].includes(purpose)) return void res.status(404).json({ error: 'NOT_FOUND' });
     const action = req.body?.action;
@@ -263,14 +303,14 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
   router.get('/history', handle(async (req, res) => {
     const ref = signedIn(req, res);
     if (!ref) return;
-    res.json((await sahmati.consents.history(ref)).map(({ id, purpose_key, action, actor, source, notice_id, at }) =>
+    res.json((await sahmati.consents.history(ref, undefined, undefined, 500)).map(({ id, purpose_key, action, actor, source, notice_id, at }) =>
       ({ id, purpose_key, action, actor, source, notice_id, at })));
   }));
 
   router.post('/requests', jsonOnly, handle(async (req, res) => {
     const ref = signedIn(req, res);
     if (!ref) return;
-    if (limited(`requests|${ref.type}|${ref.id}`, limits?.requests)) return void res.status(429).json({ error: 'TOO_MANY_REQUESTS' });
+    if (await limited('requests', req, res, ref)) return;
     const { type, message, nominee_name, nominee_contact } = req.body ?? {};
     if (!requestTypes.includes(type)) return invalid(res, 'This request type is not offered.');
     const text = (v: unknown, max: number) => v === undefined || v === null || (typeof v === 'string' && v.length <= max);
@@ -288,11 +328,10 @@ export function sahmatiRouter(sahmati: Sahmati, options: RouterOptions = {}): Ro
   router.get('/requests/:id', handle(async (req, res) => {
     const ref = signedIn(req, res);
     if (!ref) return;
-    const own = (await sahmati.requests.forPrincipal(ref)).find((r) => r.id === String(req.params.id));
+    const own = await sahmati.requests.findFor(ref, String(req.params.id));
     if (!own) return void res.status(404).json({ error: 'NOT_FOUND' });
     const closed = own.status === 'completed' || own.status === 'rejected';
-    const full = closed ? await sahmati.requests.find(own.id) : own;   // lists leave exports encrypted
-    res.json({ ...summary(full), response: closed ? full.response : null });
+    res.json({ ...summary(own), response: closed ? own.response : null });
   }));
 
   return router;

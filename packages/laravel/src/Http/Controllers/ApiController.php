@@ -60,11 +60,15 @@ class ApiController extends Controller
             'nominee_name' => 'required_if:type,nomination|nullable|string|max:200',
             'nominee_contact' => 'required_if:type,nomination|nullable|string|max:200',
         ]);
-        $req = $this->centre->openRequest($request->user(), $data['type'], array_filter([
-            'message' => $data['message'] ?? null,
-            'name' => $data['nominee_name'] ?? null,
-            'contact' => $data['nominee_contact'] ?? null,
-        ]));
+        try {
+            $req = $this->centre->openRequest($request->user(), $data['type'], array_filter([
+                'message' => $data['message'] ?? null,
+                'name' => $data['nominee_name'] ?? null,
+                'contact' => $data['nominee_contact'] ?? null,
+            ]));
+        } catch (SahmatiException $e) {
+            return response()->json(['error' => $e->errorCode, 'message' => $e->getMessage()], 422);
+        }
         if ($req->type === 'access' && config('sahmati.ui.instant_access', true)) {
             $req = $requests->complete($req);
         }

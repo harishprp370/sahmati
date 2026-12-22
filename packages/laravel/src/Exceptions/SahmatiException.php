@@ -31,6 +31,15 @@ class SahmatiException extends RuntimeException
 
     public const NO_ERASURE_SOURCE = 'NO_ERASURE_SOURCE';
 
+    /** R-9: the person already has requests.max_open requests open. */
+    public const TOO_MANY_OPEN_REQUESTS = 'TOO_MANY_OPEN_REQUESTS';
+
+    /** B-5: the breach is not in a state that allows this (e.g. closing an unreported breach). */
+    public const BREACH_STATE = 'BREACH_STATE';
+
+    /** R-2: an erasure whose sources have started running can't be rejected. */
+    public const ERASURE_STARTED = 'ERASURE_STARTED';
+
     public function __construct(public readonly string $errorCode, string $message)
     {
         parent::__construct($message);

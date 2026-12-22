@@ -79,7 +79,7 @@ Gate::define('sahmati.admin', fn (User $user) => $user->is_admin);
 Sahmati::ui()->recordChoices($user, ['marketing', 'analytics'], $request->input('sahmati_consents', []), $request);
 ```
 
-The banner gives **Accept** and **Reject** equal weight and remembers visitors who aren't signed in, using an anonymous cookie id.
+The banner gives **Accept** and **Reject** equal weight and remembers visitors who aren't signed in, using an anonymous cookie id. The id is a random UUID, sent with `Secure` when `session.secure` is on or the request came over HTTPS. Routes are throttled per minute by `sahmati.ui.throttle` (`requests`, `consents`, `banner`, `reads`); behind a load balancer, configure Laravel's `TrustProxies` so guests are keyed by their real IP.
 
 **Make it look like your app:**
 - Set `sahmati.ui.layout` to your layout view (it needs `@yield('content')`), and the pages render inside it.

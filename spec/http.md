@@ -10,7 +10,7 @@ All paths are relative to a base the app chooses (default `/api/privacy`). Bodie
 ## Who is asking
 
 - **Signed-in endpoints** use the app's own login (session cookie or bearer token). Without a signed-in person they answer `401`.
-- **Banner endpoints** also work for guests. A guest is the principal `{type: "visitor", id: <ULID>}`, kept in the `sahmati_visitor` cookie (HttpOnly, SameSite=Lax, about one year). A signed-in person uses their own principal.
+- **Banner endpoints** also work for guests. A guest is the principal `{type: "visitor", id: <UUID>}`, a random (version 4) UUID kept in the `sahmati_visitor` cookie (HttpOnly, SameSite=Lax, about one year). It must not be time-ordered: ids made in the same millisecond would be guessable neighbours. Other cookie values are ignored and replaced. The cookie is `Secure` when the app is configured so, or when the request came over HTTPS; behind a TLS-terminating proxy that needs the framework's trusted-proxy setting (Express `trust proxy`, Laravel TrustProxies), or Node's `visitorCookie.secure: true`. A signed-in person uses their own principal.
 - Who a signed-in person is comes from the app's own user record by a fixed mapping: Laravel uses the model's morph class and key; the Express router defaults to `{type: "user", id: req.user.id}` and reads no other field of the user object (a field such as `type: "premium"` must not change who the person is). Apps with several kinds of user pass their own `principal` function.
 - Known limitation (0.x): choices a guest made on the banner stay with the visitor principal. They are not copied to the account when the person signs in, so a signed-in person is asked again. Copying them would mean re-recording consent under another principal without the person acting, which this version does not do.
 
@@ -29,6 +29,8 @@ Clients rely on the status code. Only the `422` body for spec errors has a fixed
 | 404 | unknown purpose, request or notice, or a purpose that is not offered |
 | 422 | a spec error, as `{"error": "<CODE>", "message": "..."}` (for example `NO_PUBLISHED_NOTICE`, `CHILD_NEEDS_GUARDIAN`), or invalid input |
 | 429 | rate limited |
+
+Rate limits (per minute, configurable, and replaceable by the app's own limiter): `POST /requests` 10 per person, `POST /consents/{purpose}` 30 per person, `POST /banner` 30 and `GET /banner` 120 per guest key (the client IP by default, so the app must report the real client IP behind a proxy).
 
 ## Endpoints
 
@@ -49,7 +51,7 @@ Clients rely on the status code. Only the `422` body for spec errors has a fixed
 }
 ```
 
-`consents` lists the consent-based purposes the app offers on its privacy page. `state` is `granted`, `denied`, `withdrawn` or `none`.
+`consents` lists the consent-based purposes the app offers on its privacy page. `state` is `granted`, `denied`, `withdrawn` or `none`. `requests` lists the person's 50 newest requests.
 
 ### `POST /consents/{purpose}` (signed in)
 
@@ -57,11 +59,11 @@ Body `{"action": "grant" | "withdraw" | "deny", "notice_id"?: "01J..."}`. Answer
 
 ### `GET /history` (signed in)
 
-A list of consent records, oldest first: `{id, purpose_key, action, actor, source, notice_id, at}`.
+A list of consent records, oldest first: `{id, purpose_key, action, actor, source, notice_id, at}`. At most the 500 newest records.
 
 ### `POST /requests` (signed in)
 
-Body `{"type", "message"?, "nominee_name"?, "nominee_contact"?}`. A nomination needs both nominee fields. Answers `201` with a request summary. If instant access is on (the default), an `access` request is completed straight away.
+Body `{"type", "message"?, "nominee_name"?, "nominee_contact"?}`. A nomination needs both nominee fields. A person with `requests.max_open` requests already open gets `422 TOO_MANY_OPEN_REQUESTS` (R-9). Answers `201` with a request summary. If instant access is on (the default), an `access` request is completed straight away.
 
 Request summary:
 
@@ -93,6 +95,6 @@ The current notice: `{id, version, locale, purpose_keys, data_items, body, publi
 
 ### `POST /banner` (guest or signed in)
 
-Body `{"choice": "accept" | "reject" | "custom", "purposes": ["analytics"], "notice_ids"?: {"analytics": "01J..."}}`. `notice_ids` gives the notice shown for each purpose, as for `POST /consents/{purpose}`. With `custom`, the listed purposes are granted and the other banner purposes are denied. `accept` grants all of them and `reject` denies all of them. Answers with the same shape as `GET /banner`.
+Body `{"choice": "accept" | "reject" | "custom", "purposes": ["analytics"], "notice_ids"?: {"analytics": "01J..."}}`. `notice_ids` gives the notice shown for each purpose, as for `POST /consents/{purpose}`. With `custom`, the listed purposes are granted and the other banner purposes are denied. `accept` grants all of them and `reject` denies all of them. The choices are saved all or nothing: every one is checked first (a `422` saves none), then they are written together. Answers with the same shape as `GET /banner`.
 
 Accept and reject must be equally easy. Rule 3 and the Act's consent conditions rule out a design that nudges people towards accepting.

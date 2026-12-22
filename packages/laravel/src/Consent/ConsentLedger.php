@@ -15,6 +15,7 @@ use Sahmati\Laravel\Events\ConsentWithdrawn;
 use Sahmati\Laravel\Exceptions\SahmatiException;
 use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Models\Consent;
+use Sahmati\Laravel\Models\Notice;
 use Sahmati\Laravel\Notices\NoticeManager;
 use Sahmati\Laravel\Principals\PrincipalManager;
 use Sahmati\Laravel\Processors\ProcessorNotifier;
@@ -53,7 +54,25 @@ class ConsentLedger
     public function grant(Eloquent|PrincipalRef|array $principal, string $purpose, array $options = []): Consent
     {
         $ref = PrincipalRef::from($principal);
+        $this->check($ref, $purpose, Consent::GRANT, $options);
+        $record = $this->append($ref, $purpose, Consent::GRANT, $options);
+        $this->events->dispatch(new ConsentGranted($ref, $record));
+
+        return $record;
+    }
+
+    /**
+     * The checks a grant or deny makes before writing (C-2, C-6, C-7, C-8), without writing
+     * anything: lets a whole set of choices be checked before any is saved.
+     */
+    public function check(Eloquent|PrincipalRef|array $principal, string $purpose, string $action, array $options = []): void
+    {
+        $ref = PrincipalRef::from($principal);
         $this->assertConsentBased($purpose);
+        $this->resolveNotice($purpose, $action === Consent::GRANT ? ($options['notice_id'] ?? null) : null);
+        if ($action !== Consent::GRANT) {
+            return;
+        }
 
         if ($this->principals->isChild($ref)) {
             if ($this->purposes->blockedForChildren($purpose)) {
@@ -68,11 +87,6 @@ class ConsentLedger
                     'Consent for a child must come from a verified parent or guardian (s.9(1), Rule 10).');
             }
         }
-
-        $record = $this->append($ref, $purpose, Consent::GRANT, $options);
-        $this->events->dispatch(new ConsentGranted($ref, $record));
-
-        return $record;
     }
 
     /** Record that consent was refused. */
@@ -181,13 +195,16 @@ class ConsentLedger
 
     /** All records for one person, oldest first (proof under s.6(10)). */
     /** @return Collection<int, Consent> */
-    public function history(Eloquent|PrincipalRef|array $principal, ?string $purpose = null): Collection
+    public function history(Eloquent|PrincipalRef|array $principal, ?string $purpose = null, ?int $limit = null): Collection
     {
-        return Consent::query()
+        $query = Consent::query()
             ->where(PrincipalRef::from($principal)->columns())
-            ->when($purpose, fn ($q) => $q->where('purpose_key', $purpose))
-            ->orderBy('at')->orderByRaw('coalesce(seq, 0)')->orderBy('id')
-            ->get();
+            ->when($purpose, fn ($q) => $q->where('purpose_key', $purpose));
+        if ($limit !== null) {   // the newest $limit, still oldest first
+            return $query->orderByDesc('at')->orderByRaw('coalesce(seq, 0) desc')->orderByDesc('id')->limit($limit)->get()->reverse()->values();
+        }
+
+        return $query->orderBy('at')->orderByRaw('coalesce(seq, 0)')->orderBy('id')->get();
     }
 
     private function evaluate(PrincipalRef $ref, string $purpose, array $definition): bool
@@ -216,6 +233,18 @@ class ConsentLedger
             ->first();
     }
 
+    /** The notice a record cites (C-2): the one given, if published and covering the purpose, else the current one. */
+    private function resolveNotice(string $purpose, ?string $noticeId): Notice
+    {
+        $notice = $noticeId !== null ? $this->notices->find($noticeId) : $this->notices->current($purpose);
+        if ($notice === null || ! $notice->covers($purpose)) {
+            throw SahmatiException::make(SahmatiException::NO_PUBLISHED_NOTICE,
+                "No published notice covers purpose '{$purpose}'. Publish one first (C-2, s.5).");
+        }
+
+        return $notice;
+    }
+
     private function assertConsentBased(string $purpose): void
     {
         if (! $this->purposes->isConsentBased($purpose)) {
@@ -226,14 +255,7 @@ class ConsentLedger
 
     private function append(PrincipalRef $ref, string $purpose, string $action, array $options, ?Consent $after = null): Consent
     {
-        $notice = isset($options['notice_id'])
-            ? $this->notices->find($options['notice_id'])
-            : $this->notices->current($purpose);
-
-        if ($notice === null || ! $notice->covers($purpose)) {
-            throw SahmatiException::make(SahmatiException::NO_PUBLISHED_NOTICE,
-                "No published notice covers purpose '{$purpose}'. Publish one first (C-2, s.5).");
-        }
+        $notice = $this->resolveNotice($purpose, $options['notice_id'] ?? null);
 
         // Each record takes the next seq after the latest one (unique per person and purpose):
         // records are ordered by it, not by the server clock (C-3), and two writes at once can't

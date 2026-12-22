@@ -65,6 +65,8 @@ export interface SahmatiConfig {
     response_days: number;
     /** Days an access export is kept after completion; then it reads as `expired` (review 2.4). */
     export_days: number;
+    /** Most requests one person may have open at once (R-9). */
+    max_open: number;
   };
   retention: {
     log_hold_days: number;
@@ -101,7 +103,7 @@ export const defaults: SahmatiConfig = {
   processors: {},
   consent: { on_failure: 'closed', cache_ttl_seconds: 60, record_retention_years: 7 },
   children: { age_threshold: 18 },
-  requests: { response_days: 30, export_days: 30 },
+  requests: { response_days: 30, export_days: 30, max_open: 10 },
   retention: {
     log_hold_days: 365,
     rules_commencement: '2027-05-13',
@@ -148,6 +150,8 @@ export function validateConfig(config: SahmatiConfig): string[] {
   if (config.breach.report_hours < 1 || config.breach.report_hours > 72) errors.push('breach.report_hours must be between 1 and 72 (Rule 7(2)(b)).');
   if (!['closed', 'cache', 'open'].includes(config.consent.on_failure)) errors.push('consent.on_failure must be closed, cache or open.');
   if (!isDate(config.retention.rules_commencement)) errors.push('retention.rules_commencement must be a date like 2027-05-13.');
+  const maxOpen = config.requests.max_open;
+  if (!Number.isInteger(maxOpen) || maxOpen < 1) errors.push('requests.max_open must be a whole number, at least 1.');
   const exportDays = config.requests.export_days;
   if (!Number.isInteger(exportDays) || exportDays < 1) errors.push('requests.export_days must be a whole number of days, at least 1.');
   const prune = config.retention.prune_after_days;

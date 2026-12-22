@@ -11,6 +11,9 @@ export const ErrorCode = {
   UNKNOWN_PURPOSE: 'UNKNOWN_PURPOSE',
   NOT_FOUND: 'NOT_FOUND',
   NO_ERASURE_SOURCE: 'NO_ERASURE_SOURCE',
+  TOO_MANY_OPEN_REQUESTS: 'TOO_MANY_OPEN_REQUESTS',
+  BREACH_STATE: 'BREACH_STATE',
+  ERASURE_STARTED: 'ERASURE_STARTED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

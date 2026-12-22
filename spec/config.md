@@ -15,6 +15,7 @@
 | `children.age_threshold` | int 1–18 | 18 | s.2(f), s.9(5). Not used yet in 0.x |
 | `requests.response_days` | int 1–90 | 30 | R-1 |
 | `requests.export_days` | int ≥ 1 | 30 | H-8: days an access export is kept |
+| `requests.max_open` | int ≥ 1 | 10 | R-9: open requests per principal |
 | `retention.log_hold_days` | int ≥ 365 | 365 | Rule 8(3) |
 | `retention.prune_after_days` | int ≥ `log_hold_days` \| null | null | H-9: delete old logs and closed records; null keeps them |
 | `retention.inactivity.enabled` | bool | false | Rule 8 |

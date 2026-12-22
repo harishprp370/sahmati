@@ -99,7 +99,7 @@ describe('sahmatiRouter (spec/http.md)', () => {
   it('gives guests a visitor cookie and records banner choices', async () => {
     const first = await call('/banner');
     const cookie = first.headers.get('set-cookie')!;
-    expect(cookie).toMatch(/sahmati_visitor=\w{26}/);
+    expect(cookie).toMatch(/sahmati_visitor=[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12};/);   // random UUID (2.17)
     expect(cookie).toMatch(/HttpOnly/i);
     expect(await first.json() as any).toMatchObject({ decided: false, purposes: [{ purpose: 'analytics', state: 'none' }] });
 
@@ -113,6 +113,22 @@ describe('sahmatiRouter (spec/http.md)', () => {
 
     const rejected = await (await call('/banner', { method: 'POST', body: { choice: 'reject' }, cookie: jar })).json() as any;
     expect(rejected.purposes[0].state).toBe('withdrawn'); // C-10
+  });
+
+  it('2.17: ignores old ULID visitor cookies and marks the cookie Secure behind an HTTPS proxy', async () => {
+    const res = await fetch(base + '/banner', { headers: { cookie: 'sahmati_visitor=01jfwz0000000000000000000a', 'x-forwarded-proto': 'https' } });
+    const cookie = res.headers.get('set-cookie')!;
+    expect(cookie).toMatch(/sahmati_visitor=[0-9a-f-]{36};/);
+    expect(cookie).toMatch(/Secure/);
+  });
+
+  it('2.18: banner choices are all or nothing', async () => {
+    const jar = (await call('/banner')).headers.get('set-cookie')!.split(';')[0]!;
+    const id = jar.split('=')[1]!;
+    await s.principals.markChild({ type: 'visitor', id });   // a grant now fails (no guardian)
+    const res = await call('/banner', { method: 'POST', body: { choice: 'accept' }, cookie: jar });
+    expect(res.status).toBe(422);
+    expect(await s.consents.history({ type: 'visitor', id })).toEqual([]);
   });
 
   it('answers access at once, downloadable only by the owner', async () => {

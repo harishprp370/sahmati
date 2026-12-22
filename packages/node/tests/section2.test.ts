@@ -156,3 +156,46 @@ describe('consent and identity (2.10 – 2.14)', () => {
     expect((await a.consents.history(u1)).map((c) => [c.action, c.seq])).toEqual([['grant', 1], ['withdraw', 2]]);
   });
 });
+
+describe('HTTP router and requests (2.15 – 2.19)', () => {
+  it('2.15 / 2.16: limits consent changes per person and banner reads, with a pluggable limiter', async () => {
+    const express = (await import('express')).default;
+    const { sahmatiRouter } = await import('../src/express.js');
+    const { s } = await setup();
+    await s.notices.publish(['marketing']);
+    const calls: string[] = [];
+    const app = express();
+    app.use((req, _res, next) => { (req as any).user = { id: '1' }; next(); });
+    app.use(sahmatiRouter(s, { consentPurposes: ['marketing'], rateLimit: { consents: 2, limiter: (bucket, key, max) => { calls.push(`${bucket}|${key}|${max}`); return calls.length > 2; } } }));
+    const server = await new Promise<any>((r) => { const x = app.listen(0, '127.0.0.1', () => r(x)); });
+    const url = `http://127.0.0.1:${server.address().port}`;
+    const post = () => fetch(`${url}/consents/marketing`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'grant' }) });
+    expect((await post()).status).toBe(200);
+    expect((await fetch(`${url}/banner`)).status).toBe(200);
+    expect((await post()).status).toBe(429);
+    server.close();
+    expect(calls).toEqual(['consents|user|1|2', 'reads|ip|127.0.0.1|120', 'consents|user|1|2']);
+  });
+
+  it('2.18: recordChoices checks every choice before saving any', async () => {
+    const { s } = await setup();
+    await s.notices.publish(['marketing']);
+    await expect(s.consents.recordChoices(u1, { marketing: true, account: false })).rejects.toMatchObject({ code: 'NOT_CONSENT_BASED' });
+    expect(await s.consents.history(u1)).toEqual([]);
+    const saved = await s.consents.recordChoices(u1, { marketing: true });
+    expect(saved.map((c) => c.action)).toEqual(['grant']);
+    expect((await s.consents.recordChoices(u1, { marketing: false })).map((c) => c.action)).toEqual(['withdraw']);   // C-10
+  });
+
+  it('2.19: caps open requests per person', async () => {
+    const { s } = await setup({ requests: { max_open: 2 } } as any);
+    await s.requests.open(u1, 'grievance', 'otp');
+    const second = await s.requests.open(u1, 'grievance', 'otp');
+    await expect(s.requests.open(u1, 'grievance', 'otp')).rejects.toMatchObject({ code: 'TOO_MANY_OPEN_REQUESTS' });
+    await s.requests.reject(second.id, 'frivolous');
+    await expect(s.requests.open(u1, 'grievance', 'otp')).resolves.toBeTruthy();
+    const page = await s.requests.forPrincipal(u1, { limit: 2 });
+    expect(page).toHaveLength(2);
+    expect(await s.requests.forPrincipal(u1, { before: page[1]!.id })).toHaveLength(1);
+  });
+});

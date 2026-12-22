@@ -65,6 +65,12 @@ class RequestManager
             throw new InvalidArgumentException("Unknown request type '{$type}'.");
         }
         $ref = PrincipalRef::from($principal);
+        // R-9: a cap on open requests per person, so one account can't flood the queue.
+        $max = max(1, (int) $this->config->get('sahmati.requests.max_open', 10));
+        if (DataRequest::query()->where($ref->columns())->whereNotIn('status', ['completed', 'rejected'])->count() >= $max) {
+            throw SahmatiException::make(SahmatiException::TOO_MANY_OPEN_REQUESTS,
+                "This person already has {$max} open requests; close some before opening more (R-9).");
+        }
 
         // The request and the restriction are saved together (R-2); events go out after commit.
         $request = DB::transaction(function () use ($ref, $type, $actor, $identityMethod, $details) {

@@ -40,6 +40,13 @@ export class Requests {
     actor: 'self' | 'guardian' | 'nominee' = 'self'): Promise<DataRequest> {
     if (!REQUEST_TYPES.includes(type)) throw new TypeError(`Unknown request type '${type}'.`);
     const ref = principalRef(p);
+    // R-9: a cap on open requests per person, so one account can't flood the queue.
+    const open = await this.ctx.db.selectFrom('data_requests').select((eb) => eb.fn.countAll<number>().as('n'))
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).where('status', 'not in', CLOSED).executeTakeFirst();
+    if (Number(open?.n ?? 0) >= this.ctx.config.requests.max_open) {
+      throw new SahmatiError(ErrorCode.TOO_MANY_OPEN_REQUESTS,
+        `This person already has ${this.ctx.config.requests.max_open} open requests; close some before opening more (R-9).`);
+    }
     const s = stamps(this.ctx);
     const row = {
       ...s, ...principalColumns(ref), type, status: 'open', actor, identity_method: identityMethod,
@@ -262,13 +269,24 @@ export class Requests {
 
   /**
    * A person's requests, newest first. Access exports are not decrypted here: their `response`
-   * is null and `export_state` says whether one can be fetched with find().
+   * is null and `export_state` says whether one can be fetched with find(). Page with `limit` and
+   * `before` (the id of the last request of the previous page).
    */
-  async forPrincipal(p: PrincipalLike): Promise<DataRequest[]> {
+  async forPrincipal(p: PrincipalLike, page: { limit?: number; before?: string } = {}): Promise<DataRequest[]> {
     const ref = principalRef(p);
-    const rows = await this.ctx.db.selectFrom('data_requests').selectAll()
-      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).orderBy('id', 'desc').execute();
-    return rows.map((r) => this.toRecord(r, false));
+    let q = this.ctx.db.selectFrom('data_requests').selectAll()
+      .where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).orderBy('id', 'desc');
+    if (page.before) q = q.where('id', '<', page.before);
+    if (page.limit) q = q.limit(page.limit);
+    return (await q.execute()).map((r) => this.toRecord(r, false));
+  }
+
+  /** One of the person's requests, or null if it is not theirs (full record: exports decrypted). */
+  async findFor(p: PrincipalLike, id: string): Promise<DataRequest | null> {
+    const ref = principalRef(p);
+    const row = await this.ctx.db.selectFrom('data_requests').selectAll()
+      .where('id', '=', id).where('principal_type', '=', ref.type).where('principal_id', '=', ref.id).executeTakeFirst();
+    return row ? this.toRecord(row) : null;
   }
 
   async hasOpenErasure(ref: PrincipalRef, db: Db = this.ctx.db): Promise<boolean> {

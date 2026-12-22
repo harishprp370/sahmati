@@ -7,19 +7,23 @@ use Sahmati\Laravel\Http\Controllers\PrivacyCentreController;
 // Loaded by Route::sahmati(). Change paths and middleware in config('sahmati.ui').
 
 $ui = config('sahmati.ui');
+// Rate limits from config('sahmati.ui.throttle'): any middleware string (e.g. a named limiter,
+// 'throttle:sahmati-banner'), or null for none. Laravel's limiter uses the cache store, so it is
+// shared across servers when the cache is.
+$throttle = fn (string $bucket) => array_filter([($ui['throttle'] ?? [])[$bucket] ?? null]);
 
-Route::middleware($ui['middleware'] ?? ['web'])->name('sahmati.')->group(function () use ($ui) {
+Route::middleware($ui['middleware'] ?? ['web'])->name('sahmati.')->group(function () use ($ui, $throttle) {
     $prefix = $ui['prefix'] ?? 'privacy';
 
     // Public
     Route::get("{$prefix}/notice", [PrivacyCentreController::class, 'notice'])->name('notice');
-    Route::post("{$prefix}/banner", [PrivacyCentreController::class, 'banner'])->name('banner')->middleware('throttle:30,1');
+    Route::post("{$prefix}/banner", [PrivacyCentreController::class, 'banner'])->name('banner')->middleware($throttle('banner'));
 
     // Signed-in person
-    Route::middleware($ui['auth_middleware'] ?? ['auth'])->prefix($prefix)->group(function () {
+    Route::middleware($ui['auth_middleware'] ?? ['auth'])->prefix($prefix)->group(function () use ($throttle) {
         Route::get('/', [PrivacyCentreController::class, 'index'])->name('privacy');
-        Route::post('consents/{purpose}', [PrivacyCentreController::class, 'consent'])->name('consent');
-        Route::post('requests', [PrivacyCentreController::class, 'storeRequest'])->name('requests.store')->middleware('throttle:10,1');
+        Route::post('consents/{purpose}', [PrivacyCentreController::class, 'consent'])->name('consent')->middleware($throttle('consents'));
+        Route::post('requests', [PrivacyCentreController::class, 'storeRequest'])->name('requests.store')->middleware($throttle('requests'));
         Route::get('requests/{id}/download', [PrivacyCentreController::class, 'download'])->name('requests.download');
     });
 

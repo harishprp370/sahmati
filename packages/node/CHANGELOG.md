@@ -30,6 +30,14 @@ Consent and identity (review 2.8 – 2.14):
 - `child_exemption` must name the Fourth Schedule entry (contain "Fourth Schedule"); config validation fails otherwise, and a blank value is no exemption (2.12). Spec case `config-010`.
 - Known limitation, documented in spec/http.md (2.13): banner choices made as a visitor are not copied to the account at sign-in.
 
+HTTP router (review 2.15 – 2.20):
+
+- **Breaking** (2.17): the guest cookie holds a random UUID (`randomUUID()`) instead of a ULID, whose first part is its creation time; old ULID cookies are ignored and the visitor gets a new id. The cookie is `Secure` when the request came over HTTPS (`req.secure` or `X-Forwarded-Proto: https`) unless `visitorCookie.secure` says otherwise.
+- **Breaking** (2.15/2.16): `rateLimit` takes per-bucket limits (`requests` 10, `consents` 30, `banner` 30, `reads` 120 a minute), a `key(req)` and a `limiter` you can back with a shared store; consent changes and banner reads are now limited too. The memory limiter drops expired windows instead of clearing every window at once.
+- The banner saves all choices in one transaction (new `consents.recordChoices()`); one bad purpose saves none (2.18).
+- The overview lists the 50 newest requests and the history the 500 newest records (2.19): `requests.forPrincipal(p, { limit, before })`, `consents.history(p, purpose?, db?, limit?)`. `GET /requests/:id` uses the new `requests.findFor(p, id)`.
+- New `requests.max_open` (default 10): `open()` fails with `TOO_MANY_OPEN_REQUESTS` (HTTP 422) past it (2.20). Spec case `request-009`.
+
 ### Node review, 1.3 (processor duties survive a crash)
 
 - New: processor notifications, the same feature as the Laravel package. A processor with `notify: { webhook, secret?, headers?, timeout? }` or `notify: { handler }` (a function passed as `createSahmati({ notifiers })`) gets one `sahmati_processor_notifications` row per withdrawal (`instruction: 'stop_processing'`, s.6(6)) and erasure (`instruction: 'erase'`, s.8(7)(b)). The row is written in the same transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim, and sent after commit.

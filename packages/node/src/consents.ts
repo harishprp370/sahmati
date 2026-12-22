@@ -39,8 +39,72 @@ export class Consents {
   /** Record consent, linked to the notice shown (C-1, C-2, C-6, C-7, C-8). */
   async grant(p: PrincipalLike, purpose: string, options: ConsentOptions = {}): Promise<Consent> {
     const ref = principalRef(p);
-    this.assertConsentBased(purpose);
+    await this.checkGrant(ref, purpose, options);
+    const record = await this.append(ref, purpose, 'grant', options);
+    this.emit('consent.granted', ref, { purpose, notice_id: record.notice_id, actor: record.actor, record_id: record.id });
+    return record;
+  }
 
+  /**
+   * Record a whole set of choices (a banner or a settings form): purposes set to true are granted,
+   * the others denied (a deny after a grant is a withdrawal, C-10). Every check runs before anything
+   * is written, and the records are saved in one transaction, so an error leaves none of them
+   * (review 2.18). `notice_ids` gives the notice shown for each purpose.
+   */
+  async recordChoices(p: PrincipalLike, choices: Record<string, boolean>, options: ConsentOptions & { notice_ids?: Record<string, string | null | undefined> } = {}): Promise<Consent[]> {
+    const ref = principalRef(p);
+    const { notice_ids: noticeIds = {}, ...base } = options;
+    const keys = Object.keys(choices);
+    for (const key of keys) {
+      if (choices[key]) await this.checkGrant(ref, key, { ...base, notice_id: noticeIds[key] ?? null });
+      else this.assertConsentBased(key);
+    }
+    for (let attempt = 0; ; attempt++) {
+      type Planned = { purpose: string; event: 'consent.granted' | 'consent.denied' | 'consent.withdrawn'; row: Awaited<ReturnType<Consents['row']>>; processors: string[] };
+      const plan: Planned[] = [];
+      for (const key of keys) {
+        const latest = await this.latest(ref, key);
+        if (choices[key]) {
+          plan.push({ purpose: key, event: 'consent.granted', row: await this.row(ref, key, 'grant', { ...base, notice_id: noticeIds[key] ?? null }, latest), processors: [] });
+        } else if (latest?.action === 'grant') {
+          plan.push({ purpose: key, event: 'consent.withdrawn', row: await this.row(ref, key, 'withdraw', { ...base, notice_id: latest.notice_id }, latest), processors: this.purposes.processorsFor(key) });
+        } else {
+          plan.push({ purpose: key, event: 'consent.denied', row: await this.row(ref, key, 'deny', { ...base, notice_id: null }, latest), processors: [] });
+        }
+      }
+      const withdrawing = [...new Set(plan.flatMap((x) => x.processors))];
+      const identifiers = withdrawing.length ? await this.processors.capture(ref, withdrawing) : {};
+      let notifications: string[];
+      try {
+        notifications = await this.ctx.db.transaction().execute(async (trx) => {
+          const out: string[] = [];
+          for (const x of plan) {
+            await trx.insertInto('consents').values(x.row).execute();
+            if (x.event === 'consent.withdrawn') {
+              out.push(...await this.processors.record(trx, ref, x.processors, 'consent.withdrawn', { purpose: x.purpose, instruction: 'stop_processing' }, identifiers));
+            }
+          }
+          return out;
+        });
+      } catch (error) {
+        if (isDuplicate(error) && attempt < 4) continue;   // another write took a seq: plan again
+        throw error;
+      }
+      for (const key of keys) this.cache.delete(`${ref.type}|${ref.id}|${key}`);
+      this.processors.dispatch(notifications);
+      return plan.map((x) => {
+        const record = toConsent(x.row);
+        if (x.event === 'consent.granted') this.emit(x.event, ref, { purpose: x.purpose, notice_id: record.notice_id, actor: record.actor, record_id: record.id });
+        else if (x.event === 'consent.withdrawn') this.emit(x.event, ref, { purpose: x.purpose, processors: x.processors, record_id: record.id });
+        else this.emit(x.event, ref, { purpose: x.purpose, notice_id: record.notice_id, record_id: record.id });
+        return record;
+      });
+    }
+  }
+
+  /** C-6, C-7, C-8 and C-2 checks for a grant, without writing anything. */
+  private async checkGrant(ref: PrincipalRef, purpose: string, options: ConsentOptions): Promise<void> {
+    this.assertConsentBased(purpose);
     if (await this.principals.isChild(ref)) {
       if (this.purposes.blockedForChildren(purpose)) {
         throw new SahmatiError(ErrorCode.CHILD_BLOCKED_PURPOSE,
@@ -54,10 +118,7 @@ export class Consents {
           'Consent for a child must come from a verified parent or guardian (s.9(1), Rule 10).');
       }
     }
-
-    const record = await this.append(ref, purpose, 'grant', options);
-    this.emit('consent.granted', ref, { purpose, notice_id: record.notice_id, actor: record.actor, record_id: record.id });
-    return record;
+    await this.grantNotice(purpose, options.notice_id ?? null);
   }
 
   /** Record that consent was refused. */
@@ -153,11 +214,15 @@ export class Consents {
     }
   }
 
-  /** Every record for one person, oldest first (s.6(10) proof). */
-  async history(p: PrincipalLike, purpose?: string, db: Db = this.ctx.db): Promise<Consent[]> {
+  /** Every record for one person, oldest first (s.6(10) proof). With `limit`, only the newest that many. */
+  async history(p: PrincipalLike, purpose?: string, db: Db = this.ctx.db, limit?: number): Promise<Consent[]> {
     const ref = principalRef(p);
     let q = db.selectFrom('consents').selectAll().where('principal_type', '=', ref.type).where('principal_id', '=', ref.id);
     if (purpose) q = q.where('purpose_key', '=', purpose);
+    if (limit) {
+      const newest = await q.orderBy('at', 'desc').orderBy(sql`coalesce(seq, 0)`, 'desc').orderBy('id', 'desc').limit(limit).execute();
+      return newest.reverse().map(toConsent);
+    }
     return (await q.orderBy('at').orderBy(sql`coalesce(seq, 0)`).orderBy('id').execute()).map(toConsent);
   }
 
@@ -201,12 +266,7 @@ export class Consents {
   private async row(ref: PrincipalRef, purpose: string, action: 'grant' | 'deny' | 'withdraw', options: ConsentOptions, latest: Consent | null) {
     let noticeId = options.notice_id ?? null;
     if (action === 'grant') {
-      const notice = noticeId ? await this.notices.find(noticeId) : await this.notices.current(purpose);
-      if (!notice || !notice.purpose_keys.includes(purpose)) {
-        throw new SahmatiError(ErrorCode.NO_PUBLISHED_NOTICE,
-          `No published notice covers '${purpose}'. Publish one before asking for consent (C-2).`);
-      }
-      noticeId = notice.id;
+      noticeId = await this.grantNotice(purpose, noticeId);
     } else if (!noticeId) {
       noticeId = (await this.notices.current(purpose))?.id ?? null;
     }
@@ -219,6 +279,16 @@ export class Consents {
       seq: (latest?.seq ?? 0) + 1,
     };
     return row;
+  }
+
+  /** The notice a grant cites (C-2): the one given, if published and covering the purpose, else the current one. */
+  private async grantNotice(purpose: string, noticeId: string | null): Promise<string> {
+    const notice = noticeId ? await this.notices.find(noticeId) : await this.notices.current(purpose);
+    if (!notice || !notice.purpose_keys.includes(purpose)) {
+      throw new SahmatiError(ErrorCode.NO_PUBLISHED_NOTICE,
+        `No published notice covers '${purpose}'. Publish one before asking for consent (C-2).`);
+    }
+    return notice.id;
   }
 
   private emit(event: 'consent.granted' | 'consent.denied' | 'consent.withdrawn', principal: PrincipalRef, extra: Record<string, unknown>) {

@@ -42,6 +42,7 @@ Each rule has an ID. Conformance cases reference these IDs.
 - **R-6** A request may be rejected only with a `rejected_reason`.
 - **R-7** When `now > due_at` and status is not `completed`/`rejected`, the deadlines job emits `request.overdue` once.
 - **R-8** `nomination` requests create a Nominee on completion.
+- **R-9** Opening a request fails with `TOO_MANY_OPEN_REQUESTS` when the principal already has `requests.max_open` (default 10) requests that are not `completed` or `rejected`.
 
 ## Retention & holds
 - **H-1** Every processing log entry creates or extends a `rule_8_3` hold for that principal until `at + 365 days`.
