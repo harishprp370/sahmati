@@ -4,23 +4,22 @@ What protects `main` and the releases. The files in this repo (CODEOWNERS, pinne
 `... passed` checks, the `release` environment in the publish workflows) only work with these
 settings switched on. Check them again after adding a maintainer.
 
-## Status (checked 2026-12-22)
+## Status (checked again 2026-12-22)
 
 Read from GitHub's public API; settings that only admins can see are marked "can't check".
 
 | Item | State |
 |---|---|
-| `SPLIT_TOKEN` push to the mirror | ✅ works (re-run succeeded) |
-| Ruleset `main` | ⚠️ active, but only *Restrict deletions* and *Block force pushes*. Missing: pull request, code owner review, status checks, linear history (section 1) |
-| Ruleset `release tags` | ❌ `node-v*`, `widgets-v*` and `next-v*` were typed as **one** pattern (`"node-v*", "widget-v*", next-v*`, with quotes and `widget` misspelt), so those tags are unprotected. Remove it and add the three patterns one by one (section 2) |
-| Environment `release` | ❌ no required reviewer, and the deployment list is empty, which blocks **every** deployment: the next release tag would fail. Add the reviewer and the four tag patterns (section 3) |
-| Environment `mirror` | ⚠️ no deployment branch rule: any branch could use its secret. Restrict it to `main` (section 3) |
-| Repository-level `SPLIT_TOKEN` removed | can't check |
-| Actions settings (section 4) | can't check |
-| General and security (section 5) | can't check |
-| Mirror: Issues, Wiki, Projects off | ❌ all still on |
-| Mirror: rulesets | ❌ none |
-| Mirror: description | ❌ empty |
+| `SPLIT_TOKEN` push to the mirror | ✅ works |
+| Ruleset `main` | ❌ has *Restrict creations* and *Restrict updates* (which block every merge for anyone not on the bypass list) but **no** *Require a pull request* and **no** *Require status checks*. Untick the two Restrict rules, tick the pull request and status check rules (section 1) |
+| Ruleset `release tags` | ✅ four patterns; restrict creations, updates, deletions; block force pushes |
+| Environment `release` | ✅ you as required reviewer; tags `laravel-v*`, `node-v*`, `widgets-v*`, `next-v*` |
+| Environment `mirror` | ✅ branch `main` only |
+| Mirror: Issues, Wiki, Projects, Discussions off | ✅ |
+| Mirror: rulesets `all` and `all tags` | ✅ active (bypass list can't check: it must include Repository admin, or the next sync fails) |
+| Mirror: description | ⚠️ still empty |
+| Main repo: Wiki off | ✅ |
+| Bypass lists, repo-level `SPLIT_TOKEN` removed, Actions settings, security settings | can't check |
 
 ## The split token
 
