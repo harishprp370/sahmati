@@ -4,7 +4,7 @@ use Illuminate\Support\Facades\Schema;
 use Sahmati\Laravel\Facades\Sahmati;
 
 it('registers the service and reports the spec version', function () {
-    expect(Sahmati::specVersion())->toBe('0.1.0');
+    expect(Sahmati::specVersion())->toBe('0.2.0');
 });
 
 it('creates every sahmati table', function (string $table) {

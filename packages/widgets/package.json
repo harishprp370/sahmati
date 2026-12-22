@@ -1,6 +1,6 @@
 {
   "name": "@sahmati/widgets",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Drop-in consent banner, consent settings and rights-request widgets for India's DPDP Act. Web components with React wrappers; work with any Sahmati back end.",
   "keywords": [
     "dpdp",

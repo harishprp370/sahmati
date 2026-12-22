@@ -92,7 +92,7 @@ export interface SahmatiConfig {
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : DeepPartial<T[K]>) : T[K] };
 
-export const SPEC_VERSION = '0.1.0';
+export const SPEC_VERSION = '0.2.0';
 
 export const defaults: SahmatiConfig = {
   contact: '',

@@ -2,10 +2,14 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-22
+
+First published release (0.1.0 was never published; its notes are below). Works with `@sahmati/node` 0.2.0 and `sahmati/laravel` 0.2.0.
+
 - A grant sends the notice the person was shown: `<sahmati-consents>` passes the purpose's `notice_id` and `<sahmati-banner>` passes `notice_ids`, so the server records that notice even if a newer one was published meanwhile. `SahmatiClient.setConsent(purpose, action, noticeId?)` and `saveBanner(choice, purposes, noticeIds?)` take them as optional arguments.
 - Packaging: `prepack` builds `dist/` before `npm pack`/`npm publish`. CommonJS users get CommonJS types (`.d.cts`, split `exports` conditions), checked with publint and are-the-types-wrong in CI. Tag `widgets-v*` publishes to npm with provenance.
 
-## 0.1.0 (unreleased)
+## 0.1.0 (not published)
 
 First release, for the HTTP API in spec/http.md (Laravel `Route::sahmatiApi()`, Node `sahmatiRouter()`).
 

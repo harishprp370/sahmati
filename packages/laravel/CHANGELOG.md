@@ -4,6 +4,10 @@ All notable changes to `sahmati/laravel`. This project follows [Semantic Version
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+Implements spec 0.2.0 and passes all 37 conformance cases. Upgrading from 0.1.0: publish and run the new migrations (see "Upgrading from 0.1.0" below). Apps on MySQL could not install 0.1.0 at all; 0.2.0 fixes that.
+
 ### Parity with the Node review, section 2 and 1.9
 
 Scale and config:

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-22
+
+First published release. Version 0.1.0 was never published; its notes are kept below, and this section lists what changed since. Implements spec 0.2.0 and passes all 37 conformance cases. `migrate()` upgrades any earlier database (schema version 9).
+
 ### Node review, section 2 and the rest of 1.9
 
 Scale and config:
@@ -93,7 +97,7 @@ Breaches, requests, API shape (review 2.21 – 2.26):
 - `migrate()` adds the new columns and replaces the `erasures_once` unique index with `erasures_generation` on existing databases.
 - Spec: 7 new conformance cases (retention jobs H-3, H-4, H-5; `NO_ERASURE_SOURCE`; erasing returned data), new ops `data.add` and `principal.touch`.
 
-## 0.1.0 (unreleased)
+## 0.1.0 (not published)
 
 First release. Implements spec 0.1.0 and passes all 17 conformance cases.
 

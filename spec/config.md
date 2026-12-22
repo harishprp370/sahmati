@@ -2,7 +2,7 @@
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `spec_version` | string | `0.1.0` | Read-only |
+| `spec_version` | string | `0.2.0` | Read-only |
 | `contact` | string | required | DPO / contact person (Rule 9) |
 | `urls.withdraw`, `urls.rights` | string | required | Used in notices (Rule 3(c)) |
 | `complaint_info` | string | text about the Data Protection Board | Rule 3(c)(iii) |
