@@ -29,8 +29,21 @@ export class Retention {
   /** H-3: after a completed erasure, erase items whose holds have ended; mark anonymised when none are left. */
   async eraseReleased(): Promise<number> {
     let count = 0;
+    let failed = false;
+    const nowIso = iso(this.ctx.clock.now());
+    const since = await this.lastReleaseRun();
+    // Only people with something to do: no active hold left (erase the rest and mark anonymised),
+    // or a hold that ended since the last complete run. Everyone else waits for their holds, and
+    // is not loaded or passed to the erase handlers every day.
+    const hold = (eb: any) => eb.selectFrom('holds').select('holds.id')
+      .whereRef('holds.principal_type', '=', 'principal_states.principal_type')
+      .whereRef('holds.principal_id', '=', 'principal_states.principal_id');
     const pending = pages((after) => this.ctx.db.selectFrom('principal_states').selectAll()
       .where('restricted_at', 'is not', null).where('anonymised_at', 'is', null)
+      .where((eb) => eb.or([
+        eb.not(eb.exists(hold(eb).where((h: any) => h.or([h('holds.until', 'is', null), h('holds.until', '>', nowIso)])))),
+        eb.exists(hold(eb).where('holds.until', '<=', nowIso).where('holds.until', '>', since)),
+      ]))
       .where('id', '>', after).orderBy('id').limit(PAGE).execute());
     for await (const state of pending) {
       const ref = refOf(state);
@@ -48,6 +61,7 @@ export class Retention {
         erased = await this.personalData.erase(ref, Number(state.erasure_generation ?? 0));
       } catch (error) {
         this.ctx.events.reportError(error);
+        failed = true;   // the window is not moved on, so the next run tries again
         continue;
       }
       if (erased.length) {
@@ -57,7 +71,19 @@ export class Retention {
       }
       if ((await this.holds.active(ref)).length === 0) await this.principals.set(ref, { anonymised_at: this.ctx.clock.now() });
     }
+    if (!failed) await this.setLastReleaseRun(nowIso);
     return count;
+  }
+
+  /** End of the last eraseReleased() run that had no failures ('' before the first). */
+  private async lastReleaseRun(): Promise<string> {
+    const row = await this.ctx.db.selectFrom('markers').select('at').where('key', '=', RELEASE_MARKER).executeTakeFirst();
+    return row?.at ?? '';
+  }
+
+  private async setLastReleaseRun(at: string): Promise<void> {
+    if (await insertOnce(this.ctx.db, 'markers', { ...stamps(this.ctx), key: RELEASE_MARKER, at })) return;
+    await this.ctx.db.updateTable('markers').set({ at, updated_at: at }).where('key', '=', RELEASE_MARKER).where('at', '<', at).execute();
   }
 
   /** H-4: once a withdrawn purpose's retention period has passed, fire retention.due once. */
@@ -144,14 +170,17 @@ export class Retention {
       const generation = (await this.principals.state(ref))?.erasure_generation ?? 0;
       await this.personalData.runBeforeErase(ref);
       let erased: string[] = [];
+      let complete = true;
       try {
         erased = await this.personalData.erase(ref, generation);
       } catch (error) {
+        complete = false;
         this.ctx.events.reportError(error);   // the rest is erased by eraseReleased() on a later run
       }
       this.processors.dispatch(notifications);
       this.ctx.events.emit({ event: 'principal.erased', at: iso(now), principal: ref, items: erased, processors });
-      if ((await this.holds.active(ref)).length === 0) await this.principals.set(ref, { anonymised_at: now });
+      // Not anonymised while a source failed: eraseReleased() must still pick the person up.
+      if (complete && (await this.holds.active(ref)).length === 0) await this.principals.set(ref, { anonymised_at: now });
       count++;
     }
     return count;
@@ -192,6 +221,7 @@ export class Retention {
 }
 
 const PAGE = 500;
+const RELEASE_MARKER = 'retention.released_until';
 
 /** Keyset pagination by id: rows are fetched PAGE at a time, never the whole table. */
 async function* pages<T extends { id: string }>(fetch: (after: string) => Promise<T[]>): AsyncGenerator<T> {

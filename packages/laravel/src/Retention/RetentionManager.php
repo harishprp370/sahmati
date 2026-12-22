@@ -8,6 +8,7 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Sahmati\Laravel\Consent\ConsentMemo;
 use Sahmati\Laravel\Events\InactivityNotice;
 use Sahmati\Laravel\Events\PrincipalErased;
@@ -16,6 +17,7 @@ use Sahmati\Laravel\Exceptions\SahmatiException;
 use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Models\Consent;
 use Sahmati\Laravel\Models\DataRequest;
+use Sahmati\Laravel\Models\Hold;
 use Sahmati\Laravel\Models\Marker;
 use Sahmati\Laravel\Models\PrincipalState;
 use Sahmati\Laravel\PersonalData\PersonalDataRegistry;
@@ -29,6 +31,8 @@ use Sahmati\Laravel\Support\PrincipalRef;
  */
 class RetentionManager
 {
+    private const RELEASE_MARKER = 'retention.released_until';
+
     public function __construct(
         private Config $config,
         private Dispatcher $events,
@@ -55,7 +59,22 @@ class RetentionManager
     public function eraseReleased(): int
     {
         $count = 0;
-        $pending = PrincipalState::query()->whereNotNull('restricted_at')->whereNull('anonymised_at')->lazyById(500);
+        $failed = false;
+        $now = now();
+        $since = Marker::query()->where('key', self::RELEASE_MARKER)->value('at');
+        // Only people with something to do: no active hold left, or a hold that ended since the
+        // last complete run. Everyone else waits for their holds and is not loaded every day.
+        $holds = (new Hold)->getTable();
+        $states = (new PrincipalState)->getTable();
+        $hold = fn ($q) => $q->select(DB::raw(1))->from($holds)
+            ->whereColumn("{$holds}.principal_type", "{$states}.principal_type")
+            ->whereColumn("{$holds}.principal_id", "{$states}.principal_id");
+        $pending = PrincipalState::query()->whereNotNull('restricted_at')->whereNull('anonymised_at')
+            ->where(fn ($q) => $q
+                ->whereNotExists(fn ($h) => $hold($h)->where(fn ($w) => $w->whereNull("{$holds}.until")->orWhere("{$holds}.until", '>', $now)))
+                ->orWhereExists(fn ($h) => $hold($h)->where("{$holds}.until", '<=', $now)
+                    ->when($since !== null, fn ($w) => $w->where("{$holds}.until", '>', $since))))
+            ->lazyById(500);
 
         foreach ($pending as $state) {
             $ref = new PrincipalRef($state->principal_type, $state->principal_id);
@@ -74,6 +93,7 @@ class RetentionManager
                 $erased = $this->personalData->erase($ref, $state->erasure_generation);
             } catch (\Throwable $e) {
                 report($e);   // one failing source must not stop the job for everyone; retried next run
+                $failed = true;   // the window is not moved on, so the next run tries again
 
                 continue;
             }
@@ -86,6 +106,11 @@ class RetentionManager
             if ($this->holds->active($ref)->isEmpty()) {
                 $state->update(['anonymised_at' => now()]);
             }
+        }
+        if (! $failed) {
+            Marker::query()->upsert([[
+                'id' => (string) Str::ulid(), 'key' => self::RELEASE_MARKER, 'at' => $now, 'created_at' => $now, 'updated_at' => $now,
+            ]], ['key'], ['at', 'updated_at']);
         }
 
         return $count;
@@ -216,15 +241,18 @@ class RetentionManager
                 }
                 $state->refresh();
                 ConsentMemo::forgetFor($state);
+                $complete = true;
                 try {
                     $erased = $this->personalData->erase($ref, $state->erasure_generation);
                 } catch (\Throwable $e) {
                     report($e);   // what's left is erased by eraseReleased() on a later run
                     $erased = [];
+                    $complete = false;
                 }
                 // Processors are told even if one of our own sources failed: their copy is separate.
                 $this->events->dispatch(new PrincipalErased($ref, $erased, $this->allProcessors()));
-                if ($this->holds->active($ref)->isEmpty()) {
+                // Not anonymised while a source failed: eraseReleased() must still pick them up.
+                if ($complete && $this->holds->active($ref)->isEmpty()) {
                     $state->update(['anonymised_at' => now()]);
                 }
                 $count++;

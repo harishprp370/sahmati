@@ -4,6 +4,13 @@ All notable changes to `sahmati/laravel`. This project follows [Semantic Version
 
 ## [Unreleased]
 
+### Parity with the Node review, section 2 and 1.9
+
+Scale and config:
+- The retention job's erasure of released items (H-3) only loads people with no active hold left or a hold that ended since its last complete run (the `retention.released_until` marker), instead of every restricted person every day.
+- Fixed: when an erase source failed during an inactivity erasure, the person could still be marked anonymised and was then never retried.
+- `sahmati:validate` also checks processor `notify` settings like the Node package: exactly one of `webhook` or `class`, an http(s) webhook URL, a positive `timeout`. Spec cases `config-004` to `config-007` cover the checks both packages now share (purpose key format, `description`, `erasure.mode`, `children.age_threshold`).
+
 ### Processor notifications are saved with the change (PN-4)
 - The `ProcessorNotification` rows are now written in the same database transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim (they were written by the `ConsentWithdrawn` / `PrincipalErased` listeners after the change, so a crash in between lost them). A rolled-back withdrawal leaves no row. Send jobs are still dispatched after commit.
 - New `php artisan sahmati:processors --stuck` (`ProcessorNotifier::sendStuck()`): queues rows saved more than 15 minutes ago that were never attempted (the process stopped between commit and queueing). Schedule it.

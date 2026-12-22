@@ -61,6 +61,17 @@ class ConfigValidator
                     $errors[] = "processors.{$key}: unknown purpose '{$p}'.";
                 }
             }
+            $notify = $processor['notify'] ?? null;
+            if ($notify !== null) {
+                if (! is_array($notify) || isset($notify['webhook']) === isset($notify['class'])) {
+                    $errors[] = "processors.{$key}.notify needs exactly one of webhook or class.";
+                } elseif (isset($notify['webhook']) && ! preg_match('#^https?://\S+$#', (string) $notify['webhook'])) {
+                    $errors[] = "processors.{$key}.notify.webhook must be an http(s) URL.";
+                }
+                if (is_array($notify) && isset($notify['timeout']) && ! (is_numeric($notify['timeout']) && $notify['timeout'] > 0)) {
+                    $errors[] = "processors.{$key}.notify.timeout must be a positive number of seconds.";
+                }
+            }
         }
 
         $days = $config['requests']['response_days'] ?? 30;

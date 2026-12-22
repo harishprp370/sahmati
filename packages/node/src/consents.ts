@@ -8,6 +8,8 @@ import type { Purposes } from './purposes.js';
 import { type Consent, consent as toConsent } from './records.js';
 import { iso, type PrincipalLike, type PrincipalRef, principalColumns, principalRef } from './support.js';
 
+const CACHE_MAX = 10_000;
+
 export type ConsentState = 'granted' | 'denied' | 'withdrawn' | 'none';
 
 export interface ConsentOptions {
@@ -108,7 +110,7 @@ export class Consents {
     const mode = this.ctx.config.consent.on_failure;
     try {
       const value = await this.evaluate(ref, purpose);
-      if (mode === 'cache') this.cache.set(key, { value, expires: Date.now() + this.ctx.config.consent.cache_ttl_seconds * 1000 });
+      if (mode === 'cache') this.remember(key, value);
       return value;
     } catch {
       if (mode === 'open') return true;
@@ -117,6 +119,22 @@ export class Consents {
         return Boolean(hit && hit.expires > Date.now() && hit.value);
       }
       return false; // closed (default)
+    }
+  }
+
+  /**
+   * The on_failure: 'cache' fallback. Bounded: expired entries are dropped first, then the oldest,
+   * so it never grows past CACHE_MAX entries however many people the process sees.
+   */
+  private remember(key: string, value: boolean): void {
+    const now = Date.now();
+    this.cache.delete(key);   // re-insert at the end (Map keeps insertion order)
+    this.cache.set(key, { value, expires: now + this.ctx.config.consent.cache_ttl_seconds * 1000 });
+    if (this.cache.size <= CACHE_MAX) return;
+    for (const [k, v] of this.cache) if (v.expires <= now) this.cache.delete(k);
+    for (const k of this.cache.keys()) {
+      if (this.cache.size <= CACHE_MAX) break;
+      this.cache.delete(k);
     }
   }
 

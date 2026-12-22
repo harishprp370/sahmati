@@ -1,0 +1,21 @@
+{
+  "id": "config-007",
+  "rules": [
+    "s.9"
+  ],
+  "title": "children.age_threshold is between 1 and 18",
+  "config": {
+    "children": {
+      "age_threshold": 21
+    }
+  },
+  "steps": [
+    {
+      "op": "config.validate",
+      "expect": {
+        "ok": false,
+        "error": "INVALID_CONFIG"
+      }
+    }
+  ]
+}

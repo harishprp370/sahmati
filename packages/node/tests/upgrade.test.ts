@@ -9,7 +9,7 @@ import { sqliteDb } from './sqlite.js';
 const config = {
   contact: 'Privacy Desk, privacy@example.test',
   urls: { withdraw: 'https://example.test/c', rights: 'https://example.test/r' },
-  purposes: { account: { name: 'Account', basis: 'legitimate_use' as const, legitimate_use: 'voluntary' as const, data_items: ['email'] } },
+  purposes: { account: { name: 'Account', description: 'Test purpose.', basis: 'legitimate_use' as const, legitimate_use: 'voluntary' as const, data_items: ['email'] } },
 };
 const T = '2027-06-01T10:00:00.000Z';
 const stamps = (id: string) => ({ id, created_at: T, updated_at: T, principal_type: 'user', principal_id: '1' });

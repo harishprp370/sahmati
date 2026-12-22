@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Node review, section 2 and the rest of 1.9
+
+Scale and config:
+
+- The retention job's erasure of released items (H-3) only loads people with no active hold left or a hold that ended since its last complete run (kept in the `retention.released_until` marker), so people waiting on long holds are no longer passed to every erase handler every day.
+- Fixed: when an erase source failed during an inactivity erasure, the person could still be marked anonymised and was then never retried. They now stay for the retention job.
+- The `consent.on_failure: 'cache'` fallback is bounded (10,000 entries, expired ones dropped first).
+- Config validation now matches Laravel's `sahmati:validate`: purpose keys must be lowercase letters, digits or `_`; every purpose needs a `description` (Rule 3(b)(ii)); `erasure.mode` must be `anonymise` or `delete`; `children.age_threshold` must be 1 to 18. **Breaking**: a config with a purpose that has no description now fails at start-up. Spec cases `config-004` to `config-007`.
+- `isDuplicate()` (used for every "insert once" guard) recognises unique-key violations by driver error code (Postgres 23505, MySQL 1062, SQLite UNIQUE/PRIMARY KEY) instead of any message mentioning "constraint", so a NOT NULL or length error is no longer swallowed as "already exists" (review 2.2).
+
 ### Node review, 1.3 (processor duties survive a crash)
 
 - New: processor notifications, the same feature as the Laravel package. A processor with `notify: { webhook, secret?, headers?, timeout? }` or `notify: { handler }` (a function passed as `createSahmati({ notifiers })`) gets one `sahmati_processor_notifications` row per withdrawal (`instruction: 'stop_processing'`, s.6(6)) and erasure (`instruction: 'erase'`, s.8(7)(b)). The row is written in the same transaction as the withdrawal, the erasure request's completion, or the inactivity-erasure claim, and sent after commit.

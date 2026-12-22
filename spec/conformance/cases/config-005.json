@@ -1,0 +1,23 @@
+{
+  "id": "config-005",
+  "rules": [
+    "Rule 3"
+  ],
+  "title": "a purpose needs a description",
+  "config": {
+    "purposes": {
+      "marketing": {
+        "description": ""
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "config.validate",
+      "expect": {
+        "ok": false,
+        "error": "INVALID_CONFIG"
+      }
+    }
+  ]
+}

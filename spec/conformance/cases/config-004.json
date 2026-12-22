@@ -1,0 +1,28 @@
+{
+  "id": "config-004",
+  "rules": [
+    "P-1"
+  ],
+  "title": "purpose keys are lowercase letters, digits or underscores",
+  "config": {
+    "purposes": {
+      "Bad-Key": {
+        "name": "Bad",
+        "basis": "consent",
+        "data_items": [
+          "email"
+        ],
+        "description": "Bad key."
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "config.validate",
+      "expect": {
+        "ok": false,
+        "error": "INVALID_CONFIG"
+      }
+    }
+  ]
+}

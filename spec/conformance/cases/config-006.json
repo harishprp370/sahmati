@@ -1,0 +1,21 @@
+{
+  "id": "config-006",
+  "rules": [
+    "D-025"
+  ],
+  "title": "erasure.mode is anonymise or delete",
+  "config": {
+    "erasure": {
+      "mode": "shred"
+    }
+  },
+  "steps": [
+    {
+      "op": "config.validate",
+      "expect": {
+        "ok": false,
+        "error": "INVALID_CONFIG"
+      }
+    }
+  ]
+}

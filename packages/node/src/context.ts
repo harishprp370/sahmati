@@ -40,7 +40,19 @@ export async function insertOnce(db: Db, table: 'notice_deliveries' | 'markers' 
   }
 }
 
-/** A unique-key violation (any driver). */
+/**
+ * A unique-key violation, by driver error code: PostgreSQL 23505, MySQL ER_DUP_ENTRY (1062),
+ * SQLite SQLITE_CONSTRAINT_UNIQUE / _PRIMARYKEY. Other constraint errors (NOT NULL, length,
+ * foreign key) are real errors and are not reported as duplicates.
+ */
 export function isDuplicate(error: unknown): boolean {
-  return /unique|duplicate|constraint/i.test(String((error as Error)?.message ?? error));
+  const e = error as { code?: unknown; errno?: unknown; errcode?: unknown; message?: unknown } | null;
+  const code = String(e?.code ?? '');
+  if (code === '23505' || code === 'ER_DUP_ENTRY' || e?.errno === 1062) return true;
+  if (code === 'SQLITE_CONSTRAINT_UNIQUE' || code === 'SQLITE_CONSTRAINT_PRIMARYKEY') return true;
+  if (e?.errcode === 2067 || e?.errcode === 1555) return true;   // node:sqlite extended codes
+  // Drivers that give no specific code: only the unique-constraint message.
+  return code === '' || code === 'SQLITE_CONSTRAINT' || code === 'ERR_SQLITE_ERROR'
+    ? /UNIQUE constraint failed|duplicate key value|Duplicate entry/i.test(String(e?.message ?? error))
+    : false;
 }

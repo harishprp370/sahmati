@@ -11,7 +11,7 @@ import { sqliteDb } from './sqlite.js';
 const config = {
   contact: 'Privacy Desk, privacy@example.test',
   urls: { withdraw: 'https://example.test/c', rights: 'https://example.test/r' },
-  purposes: { account: { name: 'Account', basis: 'legitimate_use' as const, legitimate_use: 'voluntary' as const, data_items: ['email'] } },
+  purposes: { account: { name: 'Account', description: 'Test purpose.', basis: 'legitimate_use' as const, legitimate_use: 'voluntary' as const, data_items: ['email'] } },
 };
 
 function make(db: ReturnType<typeof sqliteDb>, encryptionKey?: EncryptionKey, previousEncryptionKeys?: EncryptionKey[]) {

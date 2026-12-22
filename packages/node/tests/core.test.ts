@@ -8,7 +8,7 @@ const config = {
   contact: 'Privacy Desk, privacy@example.test',
   urls: { withdraw: 'https://example.test/c', rights: 'https://example.test/r' },
   purposes: {
-    account: { name: 'Account', basis: 'legitimate_use' as const, legitimate_use: 'voluntary' as const, data_items: ['email'] },
+    account: { name: 'Account', description: 'Test purpose.', basis: 'legitimate_use' as const, legitimate_use: 'voluntary' as const, data_items: ['email'] },
     marketing: { name: 'Marketing', basis: 'consent' as const, data_items: ['email'], description: 'Offers by email.' },
   },
   processors: { mailer: { name: 'Mailer', purposes: ['marketing'] } },

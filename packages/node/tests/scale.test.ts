@@ -7,7 +7,7 @@ const config = {
   contact: 'Privacy Desk, privacy@example.test',
   urls: { withdraw: 'https://example.test/c', rights: 'https://example.test/r' },
   purposes: {
-    account: { name: 'Account', basis: 'legitimate_use' as const, legitimate_use: 'voluntary' as const, data_items: ['email'] },
+    account: { name: 'Account', description: 'Test purpose.', basis: 'legitimate_use' as const, legitimate_use: 'voluntary' as const, data_items: ['email'] },
     marketing: { name: 'Marketing', basis: 'consent' as const, data_items: ['email'], description: 'Offers.', retention_days: 30 },
   },
 };
@@ -59,4 +59,30 @@ describe('review 1.5', () => {
     expect(await s.retention.purposeRetention()).toBe(people);
     expect(await s.retention.purposeRetention()).toBe(0);
   }, 120_000);   // 2,400 inserts: slow on a networked MySQL/Postgres
+  it('only passes people to the erase handlers when a hold has ended (review 1.9)', async () => {
+    const { s, advanceDays } = await setup();
+    const calls: string[] = [];
+    const data = new Map([['1', ['a/1', 'b/1']], ['2', ['a/2']]]);
+    s.personalData.register('records', {
+      principalType: 'user',
+      erase: async (ref, skip) => {
+        calls.push(ref.id);
+        const out: string[] = [];
+        for (const r of data.get(ref.id) ?? []) if (!(await skip(r))) out.push(r);
+        return out;
+      },
+    });
+    await s.holds.add({ type: 'user', id: '1' }, 'legal', 'court order', new Date('2027-09-01T00:00:00Z'), ['b/1']);
+    for (const id of ['1', '2']) await s.requests.complete((await s.requests.open({ type: 'user', id }, 'erasure', 'otp')).id);
+    calls.length = 0;
+    await s.retention.eraseReleased();
+    await s.retention.eraseReleased();
+    expect(calls).toEqual([]);   // 1 is held, 2 is anonymised: nobody is scanned
+    advanceDays(120);   // the hold has ended
+    expect(await s.retention.eraseReleased()).toBe(1);
+    expect(calls).toEqual(['1']);
+    expect(await s.principals.state({ type: 'user', id: '1' })).toMatchObject({ anonymised_at: expect.any(String) });
+    await s.retention.eraseReleased();
+    expect(calls).toEqual(['1']);
+  });
 });
