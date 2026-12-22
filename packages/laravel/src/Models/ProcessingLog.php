@@ -2,6 +2,8 @@
 
 namespace Sahmati\Laravel\Models;
 
+use Carbon\CarbonInterface;
+
 /**
  * @property string $principal_type
  * @property string $principal_id
@@ -10,7 +12,7 @@ namespace Sahmati\Laravel\Models;
  * @property string|null $purpose_key
  * @property string|null $resource
  * @property array<array-key, mixed>|null $fields
- * @property \Carbon\CarbonInterface $at
+ * @property CarbonInterface $at
  */
 class ProcessingLog extends Model
 {

@@ -2,7 +2,10 @@
 
 namespace Sahmati\Laravel\Models;
 
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
+use Sahmati\Laravel\Consent\ConsentMemo;
 
 /**
  * Append-only consent record (C-1). Rows are never updated.
@@ -17,12 +20,14 @@ use LogicException;
  * @property string $source
  * @property string|null $ip
  * @property string|null $user_agent
- * @property \Carbon\CarbonInterface $at
+ * @property CarbonInterface $at
  */
 class Consent extends Model
 {
     public const GRANT = 'grant';
+
     public const DENY = 'deny';
+
     public const WITHDRAW = 'withdraw';
 
     protected string $baseTable = 'consents';
@@ -36,11 +41,11 @@ class Consent extends Model
         static::updating(function () {
             throw new LogicException('Consent records are append-only (C-1).');
         });
-        static::created(fn (self $c) => \Sahmati\Laravel\Consent\ConsentMemo::forgetFor($c));
+        static::created(fn (self $c) => ConsentMemo::forgetFor($c));
     }
 
-    /** @return \Illuminate\Database\Eloquent\Relations\BelongsTo<Notice, $this> */
-    public function notice(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    /** @return BelongsTo<Notice, $this> */
+    public function notice(): BelongsTo
     {
         return $this->belongsTo(Notice::class);
     }

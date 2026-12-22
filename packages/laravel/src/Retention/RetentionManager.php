@@ -5,14 +5,18 @@ namespace Sahmati\Laravel\Retention;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Connection;
+use Illuminate\Database\Eloquent\Builder;
 use Sahmati\Laravel\Events\InactivityNotice;
 use Sahmati\Laravel\Events\PrincipalErased;
 use Sahmati\Laravel\Events\RetentionDue;
 use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Models\Consent;
+use Sahmati\Laravel\Models\DataRequest;
 use Sahmati\Laravel\Models\Marker;
 use Sahmati\Laravel\Models\PrincipalState;
 use Sahmati\Laravel\PersonalData\PersonalDataRegistry;
+use Sahmati\Laravel\Processors\ProcessorNotifier;
 use Sahmati\Laravel\Purposes\PurposeRegistry;
 use Sahmati\Laravel\Support\PrincipalRef;
 
@@ -55,7 +59,7 @@ class RetentionManager
 
             // Only after an erasure was actually carried out (a completed request,
             // or the inactivity rule). Wait while a request is still open.
-            $requests = \Sahmati\Laravel\Models\DataRequest::query()->where($ref->columns())->where('type', 'erasure');
+            $requests = DataRequest::query()->where($ref->columns())->where('type', 'erasure');
             $open = (clone $requests)->whereNotIn('status', ['completed', 'rejected'])->exists();
             $completed = (clone $requests)->where('status', 'completed')->exists();
             if ($open || (! $completed && $state->notified_inactivity_at === null)) {
@@ -67,6 +71,7 @@ class RetentionManager
                 $erased = $this->personalData->erase($ref);
             } catch (\Throwable $e) {
                 report($e);   // one failing source must not stop the job for everyone; retried next run
+
                 continue;
             }
 
@@ -101,7 +106,7 @@ class RetentionManager
             // haven't been reported yet, found in SQL, so handled ones aren't rescanned daily.
             $consents = (new Consent)->getTable();
             $markers = (new Marker)->getTable();
-            /** @var \Illuminate\Database\Connection $connection */
+            /** @var Connection $connection */
             $connection = Consent::query()->getConnection();
             $grammar = $connection->getQueryGrammar();
             $consentId = $grammar->wrap("{$consents}.id");
@@ -174,7 +179,7 @@ class RetentionManager
             if (now()->gte($eraseAt) && now()->gte($earliest)) {
                 $ref = new PrincipalRef($state->principal_type, $state->principal_id);
                 $state->update(['restricted_at' => now()]);
-                app(\Sahmati\Laravel\Processors\ProcessorNotifier::class)->capture($ref);   // before the data is gone
+                app(ProcessorNotifier::class)->capture($ref);   // before the data is gone
                 try {
                     $erased = $this->personalData->erase($ref);
                 } catch (\Throwable $e) {
@@ -198,7 +203,7 @@ class RetentionManager
      * deadline = max(last_activity_at, rules commencement) + period, so the cut-off
      * is a plain last_activity_at <= $by - period filter in SQL.
      *
-     * @param  callable(\Illuminate\Database\Eloquent\Builder<PrincipalState>): mixed  $filter
+     * @param  callable(Builder<PrincipalState>): mixed  $filter
      * @return iterable<array{0: PrincipalState, 1: CarbonImmutable}>
      */
     private function inactiveCandidates(\DateTimeInterface $by, callable $filter): iterable

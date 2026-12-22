@@ -7,9 +7,6 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Model as Eloquent;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Sahmati\Laravel\Models\Erasure;
-use Sahmati\Laravel\Processors\ProcessorNotifier;
-use Throwable;
 use InvalidArgumentException;
 use Sahmati\Laravel\Consent\ConsentLedger;
 use Sahmati\Laravel\Events\PrincipalErased;
@@ -22,11 +19,14 @@ use Sahmati\Laravel\Exceptions\SahmatiException;
 use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Logs\ProcessingLogger;
 use Sahmati\Laravel\Models\DataRequest;
+use Sahmati\Laravel\Models\Erasure;
 use Sahmati\Laravel\Models\Nominee;
 use Sahmati\Laravel\PersonalData\PersonalDataRegistry;
 use Sahmati\Laravel\Principals\PrincipalManager;
+use Sahmati\Laravel\Processors\ProcessorNotifier;
 use Sahmati\Laravel\Purposes\PurposeRegistry;
 use Sahmati\Laravel\Support\PrincipalRef;
+use Throwable;
 
 /**
  * Rights requests: access, correction, completion, update, erasure, grievance, nomination

@@ -2,6 +2,8 @@
 
 namespace Sahmati\Laravel\Tests;
 
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Orchestra\Testbench\TestCase as Orchestra;
 use Sahmati\Laravel\SahmatiServiceProvider;
 
@@ -38,8 +40,8 @@ abstract class TestCase extends Orchestra
 
     protected function defineDatabaseMigrations(): void
     {
-        if (\Illuminate\Support\Facades\DB::getDriverName() !== 'sqlite') {
-            \Illuminate\Support\Facades\Schema::dropAllTables();   // a real server keeps tables between tests
+        if (DB::getDriverName() !== 'sqlite') {
+            Schema::dropAllTables();   // a real server keeps tables between tests
         }
         $migration = require __DIR__.'/../database/migrations/create_sahmati_tables.php.stub';
         $migration->up();

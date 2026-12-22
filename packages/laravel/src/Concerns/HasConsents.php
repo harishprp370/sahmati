@@ -5,6 +5,7 @@ namespace Sahmati\Laravel\Concerns;
 use Illuminate\Support\Collection;
 use Sahmati\Laravel\Consent\ConsentLedger;
 use Sahmati\Laravel\Consent\PendingConsent;
+use Sahmati\Laravel\Models\Consent;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 /**
@@ -24,7 +25,7 @@ trait HasConsents
         return app(ConsentLedger::class)->has($this, $purpose);
     }
 
-    /** @return Collection<int, \Sahmati\Laravel\Models\Consent> */
+    /** @return Collection<int, Consent> */
     public function consentHistory(?string $purpose = null): Collection
     {
         return app(ConsentLedger::class)->history($this, $purpose);

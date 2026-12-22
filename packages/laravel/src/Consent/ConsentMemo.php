@@ -2,6 +2,7 @@
 
 namespace Sahmati\Laravel\Consent;
 
+use Sahmati\Laravel\Models\PrincipalState;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 /**
@@ -25,11 +26,11 @@ class ConsentMemo
         $this->results[self::key($ref)][$purpose] = $result;
     }
 
-    /** @var array<string, array{0: \Sahmati\Laravel\Models\PrincipalState|null}> */
+    /** @var array<string, array{0: PrincipalState|null}> */
     private array $states = [];
 
     /** The person's state row, loaded once per request (null when they have none). */
-    public function state(PrincipalRef $ref, callable $load): ?\Sahmati\Laravel\Models\PrincipalState
+    public function state(PrincipalRef $ref, callable $load): ?PrincipalState
     {
         return ($this->states[self::key($ref)] ??= [$load()])[0];
     }

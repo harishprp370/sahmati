@@ -8,8 +8,10 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Sahmati\Laravel\Concerns\HasPersonalData;
+use Sahmati\Laravel\Connectors\StorageSource;
 use Sahmati\Laravel\Events\ProcessorNotificationFailed;
 use Sahmati\Laravel\Facades\Sahmati;
+use Sahmati\Laravel\Models\Erasure;
 use Sahmati\Laravel\Models\ProcessorNotification;
 use Sahmati\Laravel\Processors\Notifier;
 use Sahmati\Laravel\Processors\ProcessorNotifier;
@@ -20,7 +22,9 @@ class ConnUser extends Model
     use HasPersonalData;
 
     protected $table = 'conn_users';
+
     protected $guarded = [];
+
     protected array $personalData = ['name', 'email'];
 }
 
@@ -76,7 +80,7 @@ it('cannot be tricked into another folder by the id', function () {
     Storage::disk('s3')->put('uploads/secret.txt', 'x');
     Sahmati::personalData()->storage('files', disk: 's3', paths: ['uploads/{id}.txt']);
 
-    $files = (new \Sahmati\Laravel\Connectors\StorageSource('s3', ['uploads/{id}.txt']))->files(new PrincipalRef(ConnUser::class, '../uploads/secret'));
+    $files = (new StorageSource('s3', ['uploads/{id}.txt']))->files(new PrincipalRef(ConnUser::class, '../uploads/secret'));
     expect($files)->toBe([]);
 });
 
@@ -97,7 +101,9 @@ it('exports from and erases at an HTTP API', function () {
 
 it('fails the erasure if the HTTP API refuses (DS-2)', function () {
     $up = false;
-    Http::fake(['crm.test/*' => function () use (&$up) { return $up ? Http::response('', 204) : Http::response('nope', 500); }]);
+    Http::fake(['crm.test/*' => function () use (&$up) {
+        return $up ? Http::response('', 204) : Http::response('nope', 500);
+    }]);
     Sahmati::personalData()->http('crm', erase: 'https://crm.test/people/{id}');
     $req = Sahmati::requests()->open($this->user, 'erasure', 'otp');
 
@@ -117,7 +123,7 @@ it('fails the erasure if the HTTP API refuses (DS-2)', function () {
     $done = Sahmati::requests()->complete($req->id);
     expect($done->status)->toBe('completed')
         ->and($done->response['erased'])->toContain('http:crm/'.$this->user->id)
-        ->and(\Sahmati\Laravel\Models\Erasure::query()->count())->toBe(count($done->response['erased']));
+        ->and(Erasure::query()->count())->toBe(count($done->response['erased']));
 });
 
 // --- Processor webhooks -----------------------------------------------------

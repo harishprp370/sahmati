@@ -2,13 +2,17 @@
 
 namespace Sahmati\Laravel\Models;
 
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Sahmati\Laravel\Consent\ConsentMemo;
+
 /**
  * @property string $principal_type
  * @property string $principal_id
  * @property string $kind
  * @property string|null $law_ref
  * @property list<string>|null $scope
- * @property \Carbon\CarbonInterface|null $until
+ * @property CarbonInterface|null $until
  * @property string|null $resource
  * @property string|null $resource_hash
  */
@@ -25,10 +29,10 @@ class Hold extends Model
 
     /** Active = no end date, or end date in the future (H-2). */
     /**
-     * @param  \Illuminate\Database\Eloquent\Builder<self>  $query
-     * @return \Illuminate\Database\Eloquent\Builder<self>
+     * @param  Builder<self>  $query
+     * @return Builder<self>
      */
-    public function scopeActive(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    public function scopeActive(Builder $query): Builder
     {
         return $query->where(fn ($q) => $q->whereNull('until')->orWhere('until', '>', now()));
     }
@@ -41,7 +45,7 @@ class Hold extends Model
     protected static function booted(): void
     {
         // A changed state or hold can change ConsentLedger::has() (R-2, C-8).
-        static::saved(fn (self $m) => \Sahmati\Laravel\Consent\ConsentMemo::forgetFor($m));
-        static::deleted(fn (self $m) => \Sahmati\Laravel\Consent\ConsentMemo::forgetFor($m));
+        static::saved(fn (self $m) => ConsentMemo::forgetFor($m));
+        static::deleted(fn (self $m) => ConsentMemo::forgetFor($m));
     }
 }

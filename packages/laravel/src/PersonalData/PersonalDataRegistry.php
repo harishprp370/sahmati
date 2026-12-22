@@ -6,12 +6,15 @@ use Closure;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model as Eloquent;
-use InvalidArgumentException;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use LogicException;
-use Sahmati\Laravel\Models\Erasure;
 use Sahmati\Laravel\Concerns\HasPersonalData;
+use Sahmati\Laravel\Connectors\HttpSource;
+use Sahmati\Laravel\Connectors\StorageSource;
 use Sahmati\Laravel\Holds\HoldManager;
+use Sahmati\Laravel\Models\Erasure;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 /**
@@ -52,7 +55,7 @@ class PersonalDataRegistry
         } else {
             $principalType = $for;
         }
-        $softDeletes = in_array(\Illuminate\Database\Eloquent\SoftDeletes::class, class_uses_recursive($class), true);
+        $softDeletes = in_array(SoftDeletes::class, class_uses_recursive($class), true);
 
         // Only rows for the same kind of principal: User 5 must never match Admin 5.
         // Resolved at use, so a child model may be registered before its principal model.
@@ -111,7 +114,7 @@ class PersonalDataRegistry
      */
     public function storage(string $name, string $disk, array $paths, ?string $for = null): self
     {
-        $source = new \Sahmati\Laravel\Connectors\StorageSource($disk, $paths);
+        $source = new StorageSource($disk, $paths);
         $matches = $this->typeMatcher($for);
 
         return $this->handler(
@@ -131,7 +134,7 @@ class PersonalDataRegistry
      */
     public function http(string $name, ?string $export = null, ?string $erase = null, array $headers = [], string $eraseMethod = 'delete', ?string $for = null): self
     {
-        $source = new \Sahmati\Laravel\Connectors\HttpSource($name, $export, $erase, $headers, $eraseMethod);
+        $source = new HttpSource($name, $export, $erase, $headers, $eraseMethod);
         $matches = $this->typeMatcher($for);
 
         return $this->handler(
@@ -154,8 +157,8 @@ class PersonalDataRegistry
      *
      * @param  Closure(PrincipalRef): array  $export
      * @param  Closure(PrincipalRef, Closure(string): bool): list<string>  $erase  returns resources erased.
-     *         Call the second argument for each resource and skip it when it returns true
-     *         (held, or already erased). Must be safe to run again after a failure.
+     *                                                                             Call the second argument for each resource and skip it when it returns true
+     *                                                                             (held, or already erased). Must be safe to run again after a failure.
      */
     public function handler(string $name, Closure $export, Closure $erase): self
     {

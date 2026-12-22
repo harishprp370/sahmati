@@ -10,14 +10,15 @@ use Sahmati\Laravel\Concerns\HasPersonalData;
 use Sahmati\Laravel\Events\BreachReportDueSoon;
 use Sahmati\Laravel\Exceptions\SahmatiException;
 use Sahmati\Laravel\Facades\Sahmati;
-use Sahmati\Laravel\Support\PrincipalRef;
 
 class FixCustomer extends Model
 {
     use HasPersonalData, SoftDeletes;
 
     protected $table = 'fix_customers';
+
     protected $guarded = [];
+
     protected array $personalData = ['name', 'phone' => 'encrypt'];
 }
 
@@ -26,7 +27,9 @@ class FixAdmin extends Model
     use HasPersonalData;
 
     protected $table = 'fix_admins';
+
     protected $guarded = [];
+
     protected array $personalData = ['name'];
 }
 

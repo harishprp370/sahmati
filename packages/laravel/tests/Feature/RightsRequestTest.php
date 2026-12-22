@@ -18,7 +18,9 @@ class TestCustomer extends Model
     use HasPersonalData;
 
     protected $table = 'customers';
+
     protected $guarded = [];
+
     protected array $personalData = ['name', 'email', 'pan' => 'encrypt|mask'];
 
     public function getMorphClass(): string
@@ -32,7 +34,9 @@ class TestOrder extends Model
     use HasPersonalData;
 
     protected $table = 'orders';
+
     protected $guarded = [];
+
     protected array $personalData = ['address'];
 }
 
@@ -41,8 +45,11 @@ class TestNote extends Model
     use HasPersonalData;
 
     protected $table = 'notes';
+
     protected $guarded = [];
+
     protected array $personalData = ['body'];
+
     protected bool $deleteOnErasure = true;
 }
 

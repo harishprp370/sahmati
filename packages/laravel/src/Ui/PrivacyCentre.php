@@ -3,9 +3,11 @@
 namespace Sahmati\Laravel\Ui;
 
 use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model as Eloquent;
 use Illuminate\Http\Request;
 use Sahmati\Laravel\Consent\ConsentLedger;
+use Sahmati\Laravel\Models\Consent;
 use Sahmati\Laravel\Models\DataRequest;
 use Sahmati\Laravel\Notices\NoticeManager;
 use Sahmati\Laravel\Principals\PrincipalManager;
@@ -94,8 +96,8 @@ class PrivacyCentre
         ];
     }
 
-    /** @return \Illuminate\Database\Eloquent\Collection<int, \Sahmati\Laravel\Models\Consent> */
-    public function history(Eloquent|PrincipalRef|array $principal): \Illuminate\Database\Eloquent\Collection
+    /** @return Collection<int, Consent> */
+    public function history(Eloquent|PrincipalRef|array $principal): Collection
     {
         return $this->consents->history($principal);
     }
@@ -134,8 +136,8 @@ class PrivacyCentre
         return $this->requests->open($principal, $type, (string) $this->config->get('sahmati.ui.identity_method', 'session'), $details);
     }
 
-    /** @return \Illuminate\Database\Eloquent\Collection<int, DataRequest> */
-    public function requestsFor(Eloquent|PrincipalRef|array $principal): \Illuminate\Database\Eloquent\Collection
+    /** @return Collection<int, DataRequest> */
+    public function requestsFor(Eloquent|PrincipalRef|array $principal): Collection
     {
         return DataRequest::query()->where(PrincipalRef::from($principal)->columns())->latest()->get();
     }

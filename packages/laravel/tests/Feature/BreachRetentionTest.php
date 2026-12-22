@@ -19,7 +19,9 @@ class RetentionMember extends Model
     use HasPersonalData;
 
     protected $table = 'members';
+
     protected $guarded = [];
+
     protected array $personalData = ['name'];
 }
 
@@ -169,8 +171,12 @@ it('sends a re-notice once per person (RN-1)', function () {
     $sent = [];
     $people = [$this->ref, new PrincipalRef('member', '99')];
 
-    $first = Sahmati::notices()->deliver($notice, $people, 'email', function ($ref) use (&$sent) { $sent[] = $ref->id; });
-    $second = Sahmati::notices()->deliver($notice, $people, 'email', function ($ref) use (&$sent) { $sent[] = $ref->id; });
+    $first = Sahmati::notices()->deliver($notice, $people, 'email', function ($ref) use (&$sent) {
+        $sent[] = $ref->id;
+    });
+    $second = Sahmati::notices()->deliver($notice, $people, 'email', function ($ref) use (&$sent) {
+        $sent[] = $ref->id;
+    });
 
     expect($first)->toBe(2)->and($second)->toBe(0)->and($sent)->toHaveCount(2);
     Event::assertDispatchedTimes(NoticeDelivered::class, 2);

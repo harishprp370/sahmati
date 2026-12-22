@@ -4,10 +4,15 @@ namespace Sahmati\Laravel\Notices;
 
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
+use Sahmati\Laravel\Events\NoticeDelivered;
 use Sahmati\Laravel\Events\NoticePublished;
 use Sahmati\Laravel\Exceptions\SahmatiException;
 use Sahmati\Laravel\Models\Notice;
+use Sahmati\Laravel\Models\NoticeDelivery;
 use Sahmati\Laravel\Purposes\PurposeRegistry;
+use Sahmati\Laravel\Support\PrincipalRef;
 
 /**
  * Publishes versioned notices (Rule 3, s.5) and finds the current one.
@@ -112,24 +117,24 @@ class NoticeManager
      * Re-notice campaign (s.5(2), RN-1): send a notice to people who consented before
      * the law applied. Each person gets it once; $send does the actual sending.
      *
-     * @param  iterable<\Illuminate\Database\Eloquent\Model|\Sahmati\Laravel\Support\PrincipalRef|array>  $principals
-     * @param  callable(\Sahmati\Laravel\Support\PrincipalRef, Notice): void|null  $send
+     * @param  iterable<Model|PrincipalRef|array>  $principals
+     * @param  callable(PrincipalRef, Notice): void|null  $send
      * @return int deliveries made
      */
     public function deliver(Notice $notice, iterable $principals, string $channel = 'email', ?callable $send = null): int
     {
         $count = 0;
         foreach ($principals as $principal) {
-            $ref = \Sahmati\Laravel\Support\PrincipalRef::from($principal);
-            $already = \Sahmati\Laravel\Models\NoticeDelivery::query()
+            $ref = PrincipalRef::from($principal);
+            $already = NoticeDelivery::query()
                 ->where('notice_id', $notice->id)->where($ref->columns())->exists();
             if ($already) {
                 continue;
             }
 
             // Claim first (unique index), so a parallel run can't send twice.
-            $claimed = \Sahmati\Laravel\Models\NoticeDelivery::query()->insertOrIgnore($ref->columns() + [
-                'id' => (string) \Illuminate\Support\Str::ulid(),
+            $claimed = NoticeDelivery::query()->insertOrIgnore($ref->columns() + [
+                'id' => (string) Str::ulid(),
                 'notice_id' => $notice->id,
                 'channel' => $channel,
                 'sent_at' => now(),
@@ -139,7 +144,7 @@ class NoticeManager
             if ($claimed === 0) {
                 continue;
             }
-            $delivery = \Sahmati\Laravel\Models\NoticeDelivery::query()->where('notice_id', $notice->id)->where($ref->columns())->first();
+            $delivery = NoticeDelivery::query()->where('notice_id', $notice->id)->where($ref->columns())->first();
 
             if ($send) {
                 try {
@@ -149,7 +154,7 @@ class NoticeManager
                     throw $e;
                 }
             }
-            $this->events->dispatch(new \Sahmati\Laravel\Events\NoticeDelivered($ref, $delivery));
+            $this->events->dispatch(new NoticeDelivered($ref, $delivery));
             $count++;
         }
 
@@ -157,11 +162,11 @@ class NoticeManager
     }
 
     /** The person opened or confirmed the notice. */
-    public function acknowledge(Notice $notice, \Illuminate\Database\Eloquent\Model|\Sahmati\Laravel\Support\PrincipalRef|array $principal): void
+    public function acknowledge(Notice $notice, Model|PrincipalRef|array $principal): void
     {
-        \Sahmati\Laravel\Models\NoticeDelivery::query()
+        NoticeDelivery::query()
             ->where('notice_id', $notice->id)
-            ->where(\Sahmati\Laravel\Support\PrincipalRef::from($principal)->columns())
+            ->where(PrincipalRef::from($principal)->columns())
             ->whereNull('acknowledged_at')
             ->update(['acknowledged_at' => now()]);
     }

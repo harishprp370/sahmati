@@ -4,6 +4,7 @@ namespace Sahmati\Laravel\Logs;
 
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model as Eloquent;
 use Sahmati\Laravel\Events\DataShared;
 use Sahmati\Laravel\Holds\HoldManager;
@@ -79,8 +80,8 @@ class ProcessingLogger
         return $sharing;
     }
 
-    /** @return \Illuminate\Database\Eloquent\Collection<int, SharingLog> */
-    public function sharingFor(Eloquent|PrincipalRef|array $principal): \Illuminate\Database\Eloquent\Collection
+    /** @return Collection<int, SharingLog> */
+    public function sharingFor(Eloquent|PrincipalRef|array $principal): Collection
     {
         return SharingLog::query()->where(PrincipalRef::from($principal)->columns())->orderBy('at')->get();
     }

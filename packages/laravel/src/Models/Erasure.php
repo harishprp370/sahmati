@@ -2,6 +2,8 @@
 
 namespace Sahmati\Laravel\Models;
 
+use Carbon\CarbonInterface;
+
 /** One resource erased for one person (H-6): never erased twice. */
 /**
  * @property string $principal_type
@@ -10,7 +12,7 @@ namespace Sahmati\Laravel\Models;
  * @property string $resource
  * @property string $resource_hash
  * @property string|null $request_id
- * @property \Carbon\CarbonInterface $erased_at
+ * @property CarbonInterface $erased_at
  */
 class Erasure extends Model
 {

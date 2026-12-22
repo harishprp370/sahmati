@@ -5,6 +5,7 @@
 // (phpunit.xml); CI runs it with `vendor/bin/pest --group=slow`.
 // SAHMATI_SCALE sets the number of people (default 100000, the review's figure).
 
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -46,7 +47,7 @@ it('runs retention and has() in bounded queries and memory for many people', fun
             $n++;
         });
         $fn();
-        DB::getEventDispatcher()->forget(\Illuminate\Database\Events\QueryExecuted::class);
+        DB::getEventDispatcher()->forget(QueryExecuted::class);
 
         return $n;
     };

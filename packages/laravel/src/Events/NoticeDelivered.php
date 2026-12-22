@@ -2,13 +2,14 @@
 
 namespace Sahmati\Laravel\Events;
 
+use Sahmati\Laravel\Models\NoticeDelivery;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 class NoticeDelivered extends SahmatiEvent
 {
     public const NAME = 'notice.delivered';
 
-    public function __construct(PrincipalRef $principal, public readonly \Sahmati\Laravel\Models\NoticeDelivery $delivery)
+    public function __construct(PrincipalRef $principal, public readonly NoticeDelivery $delivery)
     {
         parent::__construct($principal);
     }

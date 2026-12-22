@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -10,6 +11,7 @@ use Sahmati\Laravel\Concerns\HasConsents;
 use Sahmati\Laravel\Concerns\HasPersonalData;
 use Sahmati\Laravel\Facades\Sahmati;
 use Sahmati\Laravel\Models\Breach;
+use Sahmati\Laravel\Models\Consent;
 use Sahmati\Laravel\Models\DataRequest;
 
 class UiUser extends Authenticatable
@@ -17,7 +19,9 @@ class UiUser extends Authenticatable
     use HasConsents, HasPersonalData;
 
     protected $table = 'ui_users';
+
     protected $guarded = [];
+
     protected array $personalData = ['name', 'email'];
 }
 
@@ -105,7 +109,7 @@ it('records banner choices for visitors with equal accept and reject', function 
     expect($html)->toContain('value="accept"')->toContain('value="reject"');
 
     $this->post('/privacy/banner', ['choice' => 'reject'])->assertRedirect()->assertCookie('sahmati_banner');
-    expect(\Sahmati\Laravel\Models\Consent::query()->where('principal_type', 'visitor')->value('action'))->toBe('deny');
+    expect(Consent::query()->where('principal_type', 'visitor')->value('action'))->toBe('deny');
 });
 
 it('renders the consent form with nothing pre-ticked and records choices', function () {
@@ -137,7 +141,7 @@ it('returns the error code when consent is not allowed', function () {
 });
 
 it('serves the banner API to guests with a visitor cookie (spec/http.md)', function () {
-    $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
+    $this->withoutMiddleware(ValidateCsrfToken::class);
 
     $this->getJson('/api/privacy/banner')->assertOk()
         ->assertJsonPath('decided', false)
@@ -157,7 +161,7 @@ it('serves the banner API to guests with a visitor cookie (spec/http.md)', funct
 });
 
 it('uses the signed-in person for the banner API', function () {
-    $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
+    $this->withoutMiddleware(ValidateCsrfToken::class);
     $this->actingAs($this->user)->postJson('/api/privacy/banner', ['choice' => 'accept'])->assertOk();
     expect($this->user->hasConsent('marketing'))->toBeTrue();
 });

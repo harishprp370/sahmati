@@ -2,6 +2,8 @@
 
 namespace Sahmati\Laravel\Models;
 
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model as Eloquent;
 
@@ -9,8 +11,8 @@ use Illuminate\Database\Eloquent\Model as Eloquent;
  * Base for Sahmati models: ULID keys, configurable table prefix.
  *
  * @property string $id
- * @property \Carbon\CarbonInterface|null $created_at
- * @property \Carbon\CarbonInterface|null $updated_at
+ * @property CarbonInterface|null $created_at
+ * @property CarbonInterface|null $updated_at
  */
 abstract class Model extends Eloquent
 {
@@ -29,6 +31,6 @@ abstract class Model extends Eloquent
     /** Dates serialise as ISO 8601 UTC ("2027-07-01T10:00:00Z"), as in the spec. */
     protected function serializeDate(\DateTimeInterface $date): string
     {
-        return \Carbon\CarbonImmutable::instance($date)->utc()->toIso8601ZuluString();
+        return CarbonImmutable::instance($date)->utc()->toIso8601ZuluString();
     }
 }

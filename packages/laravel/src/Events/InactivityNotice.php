@@ -2,6 +2,7 @@
 
 namespace Sahmati\Laravel\Events;
 
+use Carbon\CarbonImmutable;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 class InactivityNotice extends SahmatiEvent
@@ -15,6 +16,6 @@ class InactivityNotice extends SahmatiEvent
 
     protected function payload(): array
     {
-        return ['erase_at' => \Carbon\CarbonImmutable::instance($this->eraseAt)->toIso8601ZuluString()];
+        return ['erase_at' => CarbonImmutable::instance($this->eraseAt)->toIso8601ZuluString()];
     }
 }

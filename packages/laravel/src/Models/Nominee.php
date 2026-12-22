@@ -2,13 +2,15 @@
 
 namespace Sahmati\Laravel\Models;
 
+use Carbon\CarbonInterface;
+
 /**
  * @property string $principal_type
  * @property string $principal_id
  * @property string $name
  * @property string $contact
- * @property \Carbon\CarbonInterface $added_at
- * @property \Carbon\CarbonInterface|null $revoked_at
+ * @property CarbonInterface $added_at
+ * @property CarbonInterface|null $revoked_at
  */
 class Nominee extends Model
 {

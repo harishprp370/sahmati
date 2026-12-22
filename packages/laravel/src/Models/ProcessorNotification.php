@@ -2,6 +2,8 @@
 
 namespace Sahmati\Laravel\Models;
 
+use Carbon\CarbonInterface;
+
 /**
  * @property string $principal_type
  * @property string $principal_id
@@ -12,7 +14,7 @@ namespace Sahmati\Laravel\Models;
  * @property string $status
  * @property int $attempts
  * @property string|null $last_error
- * @property \Carbon\CarbonInterface|null $delivered_at
+ * @property CarbonInterface|null $delivered_at
  */
 class ProcessorNotification extends Model
 {

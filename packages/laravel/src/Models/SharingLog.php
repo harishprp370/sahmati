@@ -2,6 +2,8 @@
 
 namespace Sahmati\Laravel\Models;
 
+use Carbon\CarbonInterface;
+
 /**
  * @property string $principal_type
  * @property string $principal_id
@@ -9,7 +11,7 @@ namespace Sahmati\Laravel\Models;
  * @property string $recipient_kind
  * @property list<string> $data_items
  * @property string|null $purpose_key
- * @property \Carbon\CarbonInterface $at
+ * @property CarbonInterface $at
  */
 class SharingLog extends Model
 {

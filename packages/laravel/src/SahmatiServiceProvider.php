@@ -2,15 +2,33 @@
 
 namespace Sahmati\Laravel;
 
+use Illuminate\Contracts\Auth\Access\Gate;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Routing\Router;
+use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Route;
+use Sahmati\Laravel\Breaches\BreachManager;
+use Sahmati\Laravel\Commands\DeadlinesCommand;
 use Sahmati\Laravel\Commands\InstallCommand;
+use Sahmati\Laravel\Commands\ProcessorsCommand;
+use Sahmati\Laravel\Commands\RetentionCommand;
 use Sahmati\Laravel\Commands\SyncPurposesCommand;
 use Sahmati\Laravel\Commands\ValidateConfigCommand;
 use Sahmati\Laravel\Consent\ConsentLedger;
+use Sahmati\Laravel\Consent\ConsentMemo;
+use Sahmati\Laravel\Events\ConsentWithdrawn;
+use Sahmati\Laravel\Events\PrincipalErased;
+use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Http\Middleware\RequireConsent;
+use Sahmati\Laravel\Logs\ProcessingLogger;
 use Sahmati\Laravel\Notices\NoticeManager;
+use Sahmati\Laravel\Notices\NoticeMemo;
+use Sahmati\Laravel\PersonalData\PersonalDataRegistry;
 use Sahmati\Laravel\Principals\PrincipalManager;
+use Sahmati\Laravel\Processors\ProcessorNotifier;
 use Sahmati\Laravel\Purposes\PurposeRegistry;
+use Sahmati\Laravel\Requests\RequestManager;
+use Sahmati\Laravel\Retention\RetentionManager;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 
@@ -30,9 +48,9 @@ class SahmatiServiceProvider extends PackageServiceProvider
                 InstallCommand::class,
                 ValidateConfigCommand::class,
                 SyncPurposesCommand::class,
-                \Sahmati\Laravel\Commands\DeadlinesCommand::class,
-                \Sahmati\Laravel\Commands\RetentionCommand::class,
-                \Sahmati\Laravel\Commands\ProcessorsCommand::class,
+                DeadlinesCommand::class,
+                RetentionCommand::class,
+                ProcessorsCommand::class,
             ]);
     }
 
@@ -45,15 +63,15 @@ class SahmatiServiceProvider extends PackageServiceProvider
         $this->app->singleton(NoticeManager::class);
         $this->app->singleton(PrincipalManager::class);
         $this->app->singleton(ConsentLedger::class);
-        $this->app->scoped(\Sahmati\Laravel\Consent\ConsentMemo::class);
-        $this->app->scoped(\Sahmati\Laravel\Notices\NoticeMemo::class);
-        $this->app->singleton(\Sahmati\Laravel\Holds\HoldManager::class);
-        $this->app->singleton(\Sahmati\Laravel\Logs\ProcessingLogger::class);
-        $this->app->singleton(\Sahmati\Laravel\PersonalData\PersonalDataRegistry::class);
-        $this->app->singleton(\Sahmati\Laravel\Requests\RequestManager::class);
-        $this->app->singleton(\Sahmati\Laravel\Breaches\BreachManager::class);
-        $this->app->singleton(\Sahmati\Laravel\Retention\RetentionManager::class);
-        $this->app->singleton(\Sahmati\Laravel\Processors\ProcessorNotifier::class);
+        $this->app->scoped(ConsentMemo::class);
+        $this->app->scoped(NoticeMemo::class);
+        $this->app->singleton(HoldManager::class);
+        $this->app->singleton(ProcessingLogger::class);
+        $this->app->singleton(PersonalDataRegistry::class);
+        $this->app->singleton(RequestManager::class);
+        $this->app->singleton(BreachManager::class);
+        $this->app->singleton(RetentionManager::class);
+        $this->app->singleton(ProcessorNotifier::class);
     }
 
     public function packageBooted(): void
@@ -61,23 +79,23 @@ class SahmatiServiceProvider extends PackageServiceProvider
         $this->app->make(Router::class)->aliasMiddleware('sahmati.consent', RequireConsent::class);
 
         // Tell processors on withdrawal and erasure (only those with a 'notify' setting).
-        $events = $this->app->make(\Illuminate\Contracts\Events\Dispatcher::class);
-        $events->listen(\Sahmati\Laravel\Events\ConsentWithdrawn::class, [\Sahmati\Laravel\Processors\ProcessorNotifier::class, 'handleWithdrawn']);
-        $events->listen(\Sahmati\Laravel\Events\PrincipalErased::class, [\Sahmati\Laravel\Processors\ProcessorNotifier::class, 'handleErased']);
+        $events = $this->app->make(Dispatcher::class);
+        $events->listen(ConsentWithdrawn::class, [ProcessorNotifier::class, 'handleWithdrawn']);
+        $events->listen(PrincipalErased::class, [ProcessorNotifier::class, 'handleErased']);
 
         // <x-sahmati::consent-form />, <x-sahmati::banner />
-        \Illuminate\Support\Facades\Blade::anonymousComponentPath(__DIR__.'/../resources/views/components', 'sahmati');
+        Blade::anonymousComponentPath(__DIR__.'/../resources/views/components', 'sahmati');
 
         // Ready-made screens and API, opt-in from the app's routes file.
-        \Illuminate\Support\Facades\Route::macro('sahmati', function () {
+        Route::macro('sahmati', function () {
             require __DIR__.'/../routes/sahmati.php';
         });
-        \Illuminate\Support\Facades\Route::macro('sahmatiApi', function () {
+        Route::macro('sahmatiApi', function () {
             require __DIR__.'/../routes/sahmati-api.php';
         });
 
         // Staff console: denied until the app defines this Gate.
-        $gate = $this->app->make(\Illuminate\Contracts\Auth\Access\Gate::class);
+        $gate = $this->app->make(Gate::class);
         $ability = config('sahmati.ui.admin_gate', 'sahmati.admin');
         if (! $gate->has($ability)) {
             $gate->define($ability, fn ($user = null) => false);

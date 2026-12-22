@@ -2,6 +2,8 @@
 
 namespace Sahmati\Laravel\Models;
 
+use Carbon\CarbonInterface;
+
 /**
  * @property string $principal_type
  * @property string $principal_id
@@ -10,7 +12,7 @@ namespace Sahmati\Laravel\Models;
  * @property string $kind
  * @property string $verification_method
  * @property string|null $verification_ref
- * @property \Carbon\CarbonInterface|null $verified_at
+ * @property CarbonInterface|null $verified_at
  */
 class Guardian extends Model
 {

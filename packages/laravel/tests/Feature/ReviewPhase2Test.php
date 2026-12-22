@@ -4,6 +4,7 @@
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -12,6 +13,7 @@ use Sahmati\Laravel\Events\PrincipalErased;
 use Sahmati\Laravel\Facades\Sahmati;
 use Sahmati\Laravel\Models\Erasure;
 use Sahmati\Laravel\Models\ProcessorNotification;
+use Sahmati\Laravel\Processors\ProcessorNotifier;
 use Sahmati\Laravel\Support\PrincipalRef;
 
 class P2Customer extends Model
@@ -19,7 +21,9 @@ class P2Customer extends Model
     use HasPersonalData;
 
     protected $table = 'p2_customers';
+
     protected $guarded = [];
+
     protected array $personalData = ['name', 'email'];
 }
 
@@ -28,7 +32,9 @@ class P2Order extends Model
     use HasPersonalData;
 
     protected $table = 'p2_orders';
+
     protected $guarded = [];
+
     protected array $personalData = ['address'];
 }
 
@@ -84,7 +90,9 @@ it('1.2: the retention job erases each resource once, and reports only newly rel
 it('1.4: identifiers captured before the first attempt survive a failed source and a retry', function () {
     $up = false;
     Http::fake([
-        'crm.test/*' => function () use (&$up) { return $up ? Http::response('', 204) : Http::response('down', 503); },
+        'crm.test/*' => function () use (&$up) {
+            return $up ? Http::response('', 204) : Http::response('down', 503);
+        },
         'mail.test/*' => Http::response(['ok' => true]),
     ]);
     config()->set('sahmati.processors', ['mailer' => ['name' => 'Mailer', 'purposes' => ['marketing'], 'notify' => ['webhook' => 'https://mail.test/hook', 'secret' => 's']]]);
@@ -96,7 +104,7 @@ it('1.4: identifiers captured before the first attempt survive a failed source a
     expect($this->customer->fresh()->email)->not->toBe('asha@example.test');   // our row is already anonymised
 
     // A new process (queue retry): the in-memory capture is gone, the stored one is used.
-    app()->forgetInstance(\Sahmati\Laravel\Processors\ProcessorNotifier::class);
+    app()->forgetInstance(ProcessorNotifier::class);
     $up = true;
     Sahmati::requests()->complete($req->id);
 
@@ -112,7 +120,7 @@ it('1.4: identifiers captured before the first attempt survive a failed source a
 it('1.4: an erasure never runs external calls inside an open transaction', function () {
     $levels = [];
     Sahmati::personalData()->handler('probe', export: fn () => [], erase: function () use (&$levels) {
-        $levels[] = \Illuminate\Support\Facades\DB::transactionLevel();
+        $levels[] = DB::transactionLevel();
 
         return [];
     });

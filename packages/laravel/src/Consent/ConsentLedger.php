@@ -5,11 +5,13 @@ namespace Sahmati\Laravel\Consent;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model as Eloquent;
 use Sahmati\Laravel\Events\ConsentDenied;
 use Sahmati\Laravel\Events\ConsentGranted;
 use Sahmati\Laravel\Events\ConsentWithdrawn;
 use Sahmati\Laravel\Exceptions\SahmatiException;
+use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Models\Consent;
 use Sahmati\Laravel\Notices\NoticeManager;
 use Sahmati\Laravel\Principals\PrincipalManager;
@@ -23,8 +25,11 @@ use Throwable;
 class ConsentLedger
 {
     public const GRANTED = 'granted';
+
     public const DENIED = 'denied';
+
     public const WITHDRAWN = 'withdrawn';
+
     public const NONE = 'none';
 
     public function __construct(
@@ -34,7 +39,7 @@ class ConsentLedger
         private Dispatcher $events,
         private Config $config,
         private Cache $cache,
-        private \Sahmati\Laravel\Holds\HoldManager $holds,
+        private HoldManager $holds,
     ) {}
 
     /**
@@ -144,8 +149,8 @@ class ConsentLedger
     }
 
     /** All records for one person, oldest first (proof under s.6(10)). */
-    /** @return \Illuminate\Database\Eloquent\Collection<int, Consent> */
-    public function history(Eloquent|PrincipalRef|array $principal, ?string $purpose = null): \Illuminate\Database\Eloquent\Collection
+    /** @return Collection<int, Consent> */
+    public function history(Eloquent|PrincipalRef|array $principal, ?string $purpose = null): Collection
     {
         return Consent::query()
             ->where(PrincipalRef::from($principal)->columns())

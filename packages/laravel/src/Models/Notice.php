@@ -2,7 +2,9 @@
 
 namespace Sahmati\Laravel\Models;
 
+use Carbon\CarbonInterface;
 use LogicException;
+use Sahmati\Laravel\Notices\NoticeMemo;
 
 /**
  * A versioned notice (Rule 3). Published notices are immutable (N-2).
@@ -16,7 +18,7 @@ use LogicException;
  * @property string $rights_url
  * @property string $complaint_info
  * @property string $contact
- * @property \Carbon\CarbonInterface|null $published_at
+ * @property CarbonInterface|null $published_at
  */
 class Notice extends Model
 {
@@ -38,8 +40,8 @@ class Notice extends Model
         });
         // A new or newly published notice may be the current one now.
         static::saved(function () {
-            if (app()->resolved(\Sahmati\Laravel\Notices\NoticeMemo::class)) {
-                app(\Sahmati\Laravel\Notices\NoticeMemo::class)->current = [];
+            if (app()->resolved(NoticeMemo::class)) {
+                app(NoticeMemo::class)->current = [];
             }
         });
     }

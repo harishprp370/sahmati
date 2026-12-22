@@ -2,9 +2,12 @@
 
 namespace Sahmati\Laravel\Models;
 
+use Carbon\CarbonInterface;
+use Illuminate\Support\Str;
+
 /**
  * @property string $key
- * @property \Carbon\CarbonInterface $at
+ * @property CarbonInterface $at
  */
 class Marker extends Model
 {
@@ -19,7 +22,7 @@ class Marker extends Model
     {
         $model = new self;
         $inserted = static::query()->insertOrIgnore([
-            $model->getKeyName() => (string) \Illuminate\Support\Str::ulid(),
+            $model->getKeyName() => (string) Str::ulid(),
             'key' => $key, 'at' => now(), 'created_at' => now(), 'updated_at' => now(),
         ]);
         if ($inserted === 0) {

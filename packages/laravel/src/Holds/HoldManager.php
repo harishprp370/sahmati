@@ -5,6 +5,7 @@ namespace Sahmati\Laravel\Holds;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model as Eloquent;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Sahmati\Laravel\Models\Hold;
 use Sahmati\Laravel\Support\PrincipalRef;
@@ -72,7 +73,7 @@ class HoldManager
 
         $key = $ref->columns() + ['resource_hash' => hash('sha256', $resource)];
         $inserted = Hold::query()->insertOrIgnore($key + [
-            'id' => (string) \Illuminate\Support\Str::ulid(),
+            'id' => (string) Str::ulid(),
             'kind' => 'rule_8_3',
             'resource' => $resource,
             'law_ref' => 'DPDP Rules 2025, rule 8(3)',

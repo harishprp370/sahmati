@@ -2,6 +2,7 @@
 
 namespace Sahmati\Laravel\Http\Controllers;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -11,6 +12,8 @@ use Sahmati\Laravel\Exceptions\SahmatiException;
 use Sahmati\Laravel\Holds\HoldManager;
 use Sahmati\Laravel\Models\Breach;
 use Sahmati\Laravel\Models\DataRequest;
+use Sahmati\Laravel\Models\ProcessorNotification;
+use Sahmati\Laravel\Processors\ProcessorNotifier;
 use Sahmati\Laravel\Requests\RequestManager;
 use Sahmati\Laravel\Support\PrincipalRef;
 
@@ -119,7 +122,7 @@ class AdminController extends Controller
         try {
             match ($data['action']) {
                 'initial_notice' => $breaches->markInitialNotice($breach),
-                'extend' => $breaches->extend($breach, \Carbon\CarbonImmutable::parse($data['until'])),
+                'extend' => $breaches->extend($breach, CarbonImmutable::parse($data['until'])),
                 'report' => $breaches->markReported($breach, array_filter($data)),
                 'close' => $breaches->close($breach),
                 default => throw new \InvalidArgumentException('Unknown action.'),
@@ -136,16 +139,16 @@ class AdminController extends Controller
         $status = $request->query('status');
 
         return view('sahmati::admin.processors', [
-            'notifications' => \Sahmati\Laravel\Models\ProcessorNotification::query()
+            'notifications' => ProcessorNotification::query()
                 ->when($status, fn ($q) => $q->where('status', $status))
                 ->latest()->paginate(50)->withQueryString(),
-            'failed' => \Sahmati\Laravel\Models\ProcessorNotification::query()->where('status', 'failed')->count(),
-            'configured' => app(\Sahmati\Laravel\Processors\ProcessorNotifier::class)->configured(),
+            'failed' => ProcessorNotification::query()->where('status', 'failed')->count(),
+            'configured' => app(ProcessorNotifier::class)->configured(),
             'status' => $status,
         ]);
     }
 
-    public function retryProcessors(\Sahmati\Laravel\Processors\ProcessorNotifier $notifier): RedirectResponse
+    public function retryProcessors(ProcessorNotifier $notifier): RedirectResponse
     {
         return back()->with('sahmati.status', $notifier->retryFailed().' notification(s) queued again.');
     }
