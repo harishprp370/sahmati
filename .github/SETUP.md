@@ -4,6 +4,37 @@ What protects `main` and the releases. The files in this repo (CODEOWNERS, pinne
 `... passed` checks, the `release` environment in the publish workflows) only work with these
 settings switched on. Check them again after adding a maintainer.
 
+## Status (checked 2026-12-22)
+
+Read from GitHub's public API; settings that only admins can see are marked "can't check".
+
+| Item | State |
+|---|---|
+| `SPLIT_TOKEN` push to the mirror | ✅ works (re-run succeeded) |
+| Ruleset `main` | ⚠️ active, but only *Restrict deletions* and *Block force pushes*. Missing: pull request, code owner review, status checks, linear history (section 1) |
+| Ruleset `release tags` | ❌ `node-v*`, `widgets-v*` and `next-v*` were typed as **one** pattern (`"node-v*", "widget-v*", next-v*`, with quotes and `widget` misspelt), so those tags are unprotected. Remove it and add the three patterns one by one (section 2) |
+| Environment `release` | ❌ no required reviewer, and the deployment list is empty, which blocks **every** deployment: the next release tag would fail. Add the reviewer and the four tag patterns (section 3) |
+| Environment `mirror` | ⚠️ no deployment branch rule: any branch could use its secret. Restrict it to `main` (section 3) |
+| Repository-level `SPLIT_TOKEN` removed | can't check |
+| Actions settings (section 4) | can't check |
+| General and security (section 5) | can't check |
+| Mirror: Issues, Wiki, Projects off | ❌ all still on |
+| Mirror: rulesets | ❌ none |
+| Mirror: description | ❌ empty |
+
+## The split token
+
+Fine-grained token `sahmati-split`, Repository access: only `harishprp370/sahmati-laravel`.
+Repository permissions:
+
+- **Contents: Read and write** (push the code and tags)
+- **Workflows: Read and write** (the mirror receives `.github/workflows/read-only.yml`; GitHub
+  refuses any push that adds or changes a workflow file without it)
+- Metadata: Read (added automatically)
+
+It expires (yours: 22 Dec 2027). Put a reminder a week before, then regenerate it and update
+the `SPLIT_TOKEN` secret in both environments.
+
 ## Main repository (`harishprp370/sahmati`)
 
 ### 1. Ruleset for `main`
@@ -37,7 +68,9 @@ Settings → Rules → Rulesets → New ruleset → New branch ruleset
 New ruleset → New **tag** ruleset
 
 - Name: `release tags`. Enforcement: **Active**. Bypass list: **Repository admin**, mode **Always**.
-- Target tags: Include by pattern `laravel-v*`, `node-v*`, `widgets-v*`, `next-v*`.
+- Target tags: **Add target → Include by pattern**, once per pattern (four separate entries,
+  no quotes or commas): `laravel-v*`, then `node-v*`, then `widgets-v*`, then `next-v*`.
+  The list should then show four rows.
 - Rules: [x] Restrict creations, [x] Restrict updates, [x] Restrict deletions, [x] Block force pushes.
 
 Only you can then create, move or delete a release tag.
@@ -48,12 +81,14 @@ Settings → Environments
 
 - **`release`**
   - [x] Required reviewers: you. [x] Prevent self-review: leave **off** while you are the only maintainer.
-  - Deployment branches and tags: **Selected branches and tags** → add tag rules
-    `laravel-v*`, `node-v*`, `widgets-v*`, `next-v*`.
+  - Deployment branches and tags: **Selected branches and tags** → **Add deployment branch or
+    tag rule** → Ref type **Tag** → `laravel-v*`. Repeat for `node-v*`, `widgets-v*`, `next-v*`
+    (four rules, each with type Tag). An empty list blocks every deployment.
   - Environment secrets: `SPLIT_TOKEN` (the sahmati-laravel token), and later `NPM_TOKEN`.
 - **`mirror`**
   - No reviewers (it only keeps the mirror's `main` in step).
-  - Deployment branches: **Selected** → `main`.
+  - Deployment branches and tags: **Selected branches and tags** → add rule, Ref type
+    **Branch** → `main`.
   - Environment secret: `SPLIT_TOKEN` (same token).
 - Then delete the repository-level secret `SPLIT_TOKEN` (Settings → Secrets and variables →
   Actions → Repository secrets), so only those two environments can read it. Keep the variable
