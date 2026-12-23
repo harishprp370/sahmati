@@ -4,20 +4,20 @@ What protects `main` and the releases. The files in this repo (CODEOWNERS, pinne
 `... passed` checks, the `release` environment in the publish workflows) only work with these
 settings switched on. Check them again after adding a maintainer.
 
-## Status (checked again 2026-12-22)
+## Status (checked 2026-12-23)
 
 Read from GitHub's public API; settings that only admins can see are marked "can't check".
 
 | Item | State |
 |---|---|
 | `SPLIT_TOKEN` push to the mirror | ✅ works |
-| Ruleset `main` | ❌ has *Restrict creations* and *Restrict updates* (which block every merge for anyone not on the bypass list) but **no** *Require a pull request* and **no** *Require status checks*. Untick the two Restrict rules, tick the pull request and status check rules (section 1) |
+| Ruleset `main` | ✅ pull request with 1 approval and code owner review, six required checks, up-to-date branch, linear history, no deletion or force push |
 | Ruleset `release tags` | ✅ four patterns; restrict creations, updates, deletions; block force pushes |
 | Environment `release` | ✅ you as required reviewer; tags `laravel-v*`, `node-v*`, `widgets-v*`, `next-v*` |
 | Environment `mirror` | ✅ branch `main` only |
 | Mirror: Issues, Wiki, Projects, Discussions off | ✅ |
-| Mirror: rulesets `all` and `all tags` | ✅ active (bypass list can't check: it must include Repository admin, or the next sync fails) |
-| Mirror: description | ⚠️ still empty |
+| Mirror: rulesets `all` and `all tags` | ✅ active. Bypass list can't be checked: it must include Repository admin, or the next sync that changes the mirror fails |
+| Mirror: description | ✅ |
 | Main repo: Wiki off | ✅ |
 | Bypass lists, repo-level `SPLIT_TOKEN` removed, Actions settings, security settings | can't check |
 
