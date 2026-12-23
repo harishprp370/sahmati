@@ -83,7 +83,8 @@ Settings → Environments
   - Deployment branches and tags: **Selected branches and tags** → **Add deployment branch or
     tag rule** → Ref type **Tag** → `laravel-v*`. Repeat for `node-v*`, `widgets-v*`, `next-v*`
     (four rules, each with type Tag). An empty list blocks every deployment.
-  - Environment secrets: `SPLIT_TOKEN` (the sahmati-laravel token), and later `NPM_TOKEN`.
+  - Environment secrets: `SPLIT_TOKEN` (the sahmati-laravel token). npm needs no
+    secret: it trusts this environment through Trusted Publishing (RELEASING.md).
 - **`mirror`**
   - No reviewers (it only keeps the mirror's `main` in step).
   - Deployment branches and tags: **Selected branches and tags** → add rule, Ref type

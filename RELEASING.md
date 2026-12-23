@@ -39,12 +39,24 @@ Packagist reads `composer.json` from a repository root, so `packages/laravel` is
 
 ## @sahmati/node, @sahmati/widgets and @sahmati/next (npm)
 
-`.github/workflows/publish-npm.yml` publishes from tags with npm provenance. `dist/` is not committed; `npm pack` and `npm publish` build it first (`prepack`).
+`.github/workflows/publish-npm.yml` publishes from tags through npm [Trusted Publishing](https://docs.npmjs.com/trusted-publishers), with provenance and without a stored token. `dist/` is not committed; `npm pack` and `npm publish` build it first (`prepack`).
 
 ### One-time setup
 
 1. Create the `sahmati` organisation (scope) on npmjs.com, or check you own it.
-2. Create an npm **granular access token** with read and write on the `@sahmati` scope (or an automation token), and add it as the secret `NPM_TOKEN` of the `release` environment (Settings → Environments → release; see `.github/SETUP.md`). Without it the publish job logs a notice and skips.
+2. Turn on two-factor authentication for your npm account.
+3. **Create each package with one manual upload.** npm only lets you set up Trusted Publishing for a package that exists. Upload a prerelease, so that the real version is built and published by CI: `npm login`, then `npm publish <tarball> --access public --tag rc`.
+4. **Add the trusted publisher** on npmjs.com, for each package: Settings → Trusted publishing → GitHub Actions. Fields are case-sensitive, and npm doesn't check them when you save:
+   - Organization or user: `harishprp370`
+   - Repository: `sahmati`
+   - Workflow filename: `publish-npm.yml`
+   - Environment name: `release`
+   - Allowed actions: allow `npm publish`
+
+   Do this just before a release: npm drops a trusted publisher that hasn't published within 2 days of being added.
+5. After the first successful release from CI: package Settings → Publishing access → **Require two-factor authentication and disallow tokens**.
+
+There is no npm token, in GitHub or anywhere else. Don't create one.
 
 ### Each release
 
